@@ -14,7 +14,7 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --doctor
 
 ```
 project-memory doctor
-version: 1.4.0                        <- package version actually running
+version: 3.x.y                        <- package version actually running
 node: v22.14.0                        <- runtime version (needs >= 18)
 storage dir: /home/you/.ai-shared-memory   <- where data lands (or env var override)
 deterministic no-network: off         <- MCP_DETERMINISTIC_FALLBACK state
@@ -26,8 +26,9 @@ model/provider config (keys redacted):
 
 Checks, in order:
 
-1. **`version` is old** → the npx cache is stale. `npm cache clean npx` or pin a
-   version (`-p @maximalabs/dev-mcp-suite@1.4.0`).
+1. **`version` is old** → check the published version with
+   `npm view @maximalabs/dev-mcp-suite version`, then pin the package explicitly
+   (`-p @maximalabs/dev-mcp-suite@<version>`) instead of relying on a cached npx resolution.
 2. **`node` < 18** → the client is launching an old Node. Check `node -v` in a
    plain terminal; GUI clients may use a different PATH than your shell.
 3. **Expected `MCP_*` vars show `(unset)` / `not set`** → the client config
@@ -41,8 +42,9 @@ Checks, in order:
 MCP servers speak JSON-RPC over **stdio**. They print nothing on success —
 a silent process is a healthy process.
 
-- Test the protocol by hand: `echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | <server>-mcp`
-  should emit one JSON line and exit on EOF.
+- Do not treat a missing `tools/list` response to a raw one-line pipe as proof of failure:
+  MCP clients normally perform the initialize handshake before listing tools. Use the client
+  log plus `--doctor` first; silence by itself is not an error.
 - `update available` notices go to **stderr**, never stdout — they cannot
   corrupt the protocol stream.
 - If the client log shows `spawn ENOENT`, the `command` in your
@@ -64,7 +66,7 @@ directly — it isolates "provider broken" from "server broken".
 
 - `dev-mcp-suite --dry-run` previews config changes without writing.
 - `--version` / `--help` exit before the wizard — they can no longer write
-  `mcpServers` entries by accident (regression-fixed in 1.4.x).
+  `mcpServers` entries by accident (regression-fixed in the 3.x line).
 - Existing entries are updated in place; a backup is written next to each
   modified config.
 
