@@ -21,7 +21,7 @@ import fs from "fs/promises";
 import path from "path";
 import os from "os";
 import crypto from "crypto";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 
 const ROOT =
   process.env.CHECKPOINT_DIR ||
@@ -31,7 +31,71 @@ const DEFAULT_IGNORE = new Set([
   "node_modules", ".git", ".next", "dist", "build", "target", ".venv",
   "venv", "__pycache__", ".cache", ".turbo", "coverage", ".DS_Store",
   ".codex", "vendor", ".idea", ".gradle",
+  ".aws", ".ssh", ".gnupg", ".npmrc", ".netrc",
 ]);
+const ID_RE = /^\d{4}-\d{2}-\d{2}T\d{4}-[0-9a-f]{4}$/;
+const HASH_RE = /^[0-9a-f]{40}$/;
+
+function isSensitive(name) {
+  const n = name.toLowerCase();
+  return n.startsWith(".env") || /\.(pem|key|p12|pfx|keystore)$/.test(n) ||
+    n.startsWith("id_rsa") || n.startsWith("id_ed25519") ||
+    n.includes("credential") || n.includes("secret") || n === ".npmrc" || n === ".netrc";
+}
+
+function assertAllowedDir(dir) {
+  const resolved = path.resolve(dir || process.cwd());
+  const allowed = (process.env.CHECKPOINT_ALLOWED_DIRS || "")
+    .split(path.delimiter).filter(Boolean).map((d) => path.resolve(d));
+  const roots = allowed.length ? allowed : [os.homedir(), os.tmpdir(), process.cwd()];
+  const ok = roots.some((r) => resolved === r || resolved.startsWith(r + path.sep));
+  if (!ok || resolved === path.parse(resolved).root) {
+    throw new Error(`Directory not allowed for checkpoint: ${resolved} (set CHECKPOINT_ALLOWED_DIRS)`);
+  }
+  return resolved;
+}
+
+function joinUnder(root, rel) {
+  if (typeof rel !== "string" || !rel || path.isAbsolute(rel)) throw new Error(`Invalid path: ${rel}`);
+  const dest = path.resolve(root, rel);
+  if (dest !== root && !dest.startsWith(root + path.sep)) throw new Error(`Path escapes root: ${rel}`);
+  return dest;
+}
+
+function validateId(id) {
+  if (!ID_RE.test(String(id || ""))) throw new Error(`Checkpoint ${id} not found (invalid id)`);
+  return id;
+}
+
+// Minimal .gitignore matcher: comments, dir/, *.ext, name, /anchored, **.
+async function loadGitignore(root) {
+  let raw = "";
+  try { raw = await fs.readFile(path.join(root, ".gitignore"), "utf8"); } catch { return []; }
+  const matchers = [];
+  for (let line of raw.split("\n")) {
+    line = line.trim();
+    if (!line || line.startsWith("#") || line.startsWith("!")) continue;
+    const dirOnly = line.endsWith("/");
+    const anchored = line.startsWith("/");
+    const pat = line.replace(/^\//, "").replace(/\/$/, "");
+    if (!pat) continue;
+    const rx = new RegExp("^" + pat.split("**").map((part) =>
+      part.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")
+    ).join(".*") + "$");
+    matchers.push({ rx, dirOnly, anchored, pat });
+  }
+  return matchers;
+}
+function isGitignored(matchers, rel, isDir) {
+  const posix = rel.split(path.sep).join("/");
+  const base = path.basename(rel);
+  for (const m of matchers) {
+    if (m.dirOnly && !isDir && !posix.includes(m.pat + "/")) continue;
+    if (m.rx.test(posix) || (!m.anchored && m.rx.test(base)) ||
+        posix.split("/").some((seg) => m.rx.test(seg))) return true;
+  }
+  return false;
+}
 const MAX_FILE_BYTES = 2_000_000;
 const MAX_FILES = 4000;
 
@@ -47,15 +111,17 @@ function cpId() {
   return new Date().toISOString().replace(/[:.]/g, "").slice(0, 15) + "-" + crypto.randomBytes(2).toString("hex");
 }
 
-async function walk(base, rel = "", out = []) {
-  const abs = path.join(base, rel);
+async function walk(base, rel = "", out = [], matchers = null) {
+  if (matchers === null) matchers = await loadGitignore(base);
+  const abs = rel ? joinUnder(base, rel) : base;
   let entries;
   try { entries = await fs.readdir(abs, { withFileTypes: true }); } catch { return out; }
   for (const e of entries) {
-    if (DEFAULT_IGNORE.has(e.name)) continue;
+    if (DEFAULT_IGNORE.has(e.name) || isSensitive(e.name)) continue;
     const childRel = path.join(rel, e.name);
+    if (isGitignored(matchers, childRel, e.isDirectory())) continue;
     if (e.isDirectory()) {
-      await walk(base, childRel, out);
+      await walk(base, childRel, out, matchers);
     } else if (e.isFile()) {
       if (out.length >= MAX_FILES) break;
       out.push(childRel);
@@ -78,11 +144,12 @@ class CheckpointServer {
   }
 
   paths(dir) {
-    const s = slug(dir);
-    const projectDir = path.join(ROOT, s);
+    const root = assertAllowedDir(dir);
+    const s = slug(root);
+    const projectDir = joinUnder(path.resolve(ROOT), s);
     return {
       slug: s,
-      root: path.resolve(dir || process.cwd()),
+      root,
       projectDir,
       manifest: path.join(projectDir, "manifest.json"),
       snaps: path.join(projectDir, "snapshots"),
@@ -94,8 +161,9 @@ class CheckpointServer {
     catch { return { project: p.slug, root: p.root, checkpoints: {} }; }
   }
   async saveManifest(p, m) {
-    await fs.mkdir(p.projectDir, { recursive: true });
-    await fs.writeFile(p.manifest, JSON.stringify(m, null, 2));
+    await fs.mkdir(p.projectDir, { recursive: true, mode: 0o700 });
+    await fs.chmod(p.projectDir, 0o700).catch(() => {});
+    await fs.writeFile(p.manifest, JSON.stringify(m, null, 2), { mode: 0o600 });
   }
 
   setup() {
@@ -182,21 +250,22 @@ class CheckpointServer {
     const p = this.paths(dir);
     const files = await walk(p.root);
     const id = cpId();
-    const snapDir = path.join(p.snaps, id);
-    await fs.mkdir(snapDir, { recursive: true });
+    const snapDir = joinUnder(p.snaps, id);
+    await fs.mkdir(snapDir, { recursive: true, mode: 0o700 });
+    await fs.chmod(p.projectDir, 0o700).catch(() => {});
 
     const records = {};
     let skipped = 0, stored = 0;
     for (const rel of files) {
-      const abs = path.join(p.root, rel);
+      const abs = joinUnder(p.root, rel);
       let stat;
       try { stat = await fs.stat(abs); } catch { continue; }
       if (stat.size > MAX_FILE_BYTES) { skipped++; continue; }
       const buf = await fs.readFile(abs);
       if (buf.includes(0)) { skipped++; continue; } // skip binary
       const h = hashContent(buf);
-      const dest = path.join(snapDir, h);
-      await fs.writeFile(dest, buf).catch(() => {});
+      const dest = joinUnder(snapDir, h);
+      await fs.writeFile(dest, buf, { mode: 0o600 }).catch(() => {});
       records[rel] = { hash: h, size: stat.size };
       stored++;
     }
@@ -222,7 +291,7 @@ class CheckpointServer {
     const added = [], modified = [], deleted = [];
     for (const rel of current) {
       if (!cp.files[rel]) { added.push(rel); continue; }
-      const abs = path.join(p.root, rel);
+      const abs = joinUnder(p.root, rel);
       try {
         const buf = await fs.readFile(abs);
         if (hashContent(buf) !== cp.files[rel].hash) modified.push(rel);
@@ -235,6 +304,7 @@ class CheckpointServer {
   }
 
   async diff({ id, dir, detailed = false }) {
+    validateId(id);
     const p = this.paths(dir);
     const m = await this.loadManifest(p);
     const cp = m.checkpoints?.[id];
@@ -251,13 +321,16 @@ class CheckpointServer {
     if (!detailed) {
        text += fmt(d.modified) + "\n\n(Pass detailed=true for unified diff)";
     } else {
-       const snapDir = path.join(p.snaps, id);
+       const snapDir = joinUnder(p.snaps, id);
        for (let i = 0; i < Math.min(d.modified.length, 20); i++) {
           const rel = d.modified[i];
-          const oldPath = path.join(snapDir, cp.files[rel].hash);
-          const newPath = path.join(p.root, rel);
+          if (!HASH_RE.test(cp.files[rel].hash || "")) continue;
+          const oldPath = joinUnder(snapDir, cp.files[rel].hash);
+          const newPath = joinUnder(p.root, rel);
           try {
-             const diffOut = execSync(`diff -u "${oldPath}" "${newPath}" || true`).toString();
+             let diffOut = "";
+             try { diffOut = execFileSync("diff", ["-u", oldPath, newPath], { encoding: "utf8" }); }
+             catch (e) { diffOut = e.stdout ? e.stdout.toString() : ""; if (!diffOut) throw e; }
              // Remove the absolute paths from diff header to keep it clean
              const cleanDiff = diffOut.split("\n").map(l => l.replace(oldPath, `[CHECKPOINT]/${rel}`).replace(newPath, `[CURRENT]/${rel}`)).join("\n");
              text += `\n--- ${rel} ---\n${cleanDiff}`;
@@ -272,15 +345,17 @@ class CheckpointServer {
   }
 
   async restore({ id, dir, clean = false }) {
+    validateId(id);
     const p = this.paths(dir);
     const m = await this.loadManifest(p);
     const cp = m.checkpoints?.[id];
     if (!cp) throw new Error(`Checkpoint ${id} not found in ${p.slug}`);
-    const snapDir = path.join(p.snaps, id);
+    const snapDir = joinUnder(p.snaps, id);
     let restored = 0, removed = 0;
     for (const [rel, rec] of Object.entries(cp.files)) {
-      const src = path.join(snapDir, rec.hash);
-      const dest = path.join(p.root, rel);
+      if (!HASH_RE.test(rec.hash || "") || isSensitive(path.basename(rel))) continue;
+      const src = joinUnder(snapDir, rec.hash);
+      const dest = joinUnder(p.root, rel);
       try {
         const buf = await fs.readFile(src);
         await fs.mkdir(path.dirname(dest), { recursive: true });
@@ -291,7 +366,7 @@ class CheckpointServer {
     if (clean) {
       const d = await this.computeDiff(p, cp);
       for (const rel of d.added) {
-        await fs.unlink(path.join(p.root, rel)).catch(() => {});
+        await fs.unlink(joinUnder(p.root, rel)).catch(() => {});
         removed++;
       }
     }
@@ -299,10 +374,11 @@ class CheckpointServer {
   }
 
   async del({ id, dir }) {
+    validateId(id);
     const p = this.paths(dir);
     const m = await this.loadManifest(p);
     if (!m.checkpoints?.[id]) throw new Error(`Checkpoint ${id} not found in ${p.slug}`);
-    await fs.rm(path.join(p.snaps, id), { recursive: true, force: true }).catch(() => {});
+    await fs.rm(joinUnder(p.snaps, id), { recursive: true, force: true }).catch(() => {});
     delete m.checkpoints[id];
     await this.saveManifest(p, m);
     return { content: [{ type: "text", text: `Deleted checkpoint ${id} from ${p.slug}` }] };
