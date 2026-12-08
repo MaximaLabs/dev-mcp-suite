@@ -7,7 +7,7 @@
 
 import fs from "fs/promises";
 import path from "path";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 
 async function scanSessionLogs(root, customSessionDir) {
   const decisions = [];
@@ -98,14 +98,14 @@ export async function runAutoIndexer(projectDir, { dryRun = false, scanSessions 
   // 1. Inspect recent git commits
   let gitLogs = [];
   try {
-    const raw = execSync('git log -n 3 --pretty=format:"%h %s (%an)"', { cwd: root, encoding: "utf8" });
+    const raw = execFileSync("git", ["log", "-n", "3", "--pretty=format:%h %s (%an)"], { cwd: root, encoding: "utf8" });
     gitLogs = raw.split("\n").filter(Boolean);
   } catch {}
 
   // 2. Inspect git branch
   let branch = "main";
   try {
-    branch = execSync("git branch --show-current", { cwd: root, encoding: "utf8" }).trim();
+    branch = execFileSync("git", ["branch", "--show-current"], { cwd: root, encoding: "utf8" }).trim();
   } catch {}
 
   // 3. Inspect recent session transcripts / chat logs if enabled
