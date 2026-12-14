@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — anti-re-read index (context-pack)
+
+### Added
+- `pack_index` / `pack_brief` / `pack_enforce` / `pack_benchmark`:
+  incremental commit-aware repo index (unchanged files never
+  re-parsed), graph-first per-task brief with recorded decisions,
+  idempotent AGENTS.md enforcement block, and an honest
+  files/estimated-tokens/measured-seconds benchmark. See
+  `docs/anti-reread.md`.
+
 ## 3.6.2 - 2026-11-22 — init arg handling
 
 ### Fixed

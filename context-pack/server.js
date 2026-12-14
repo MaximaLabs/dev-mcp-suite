@@ -265,6 +265,27 @@ class ContextPackServer {
             required: ["targetFile", "proposedDiff"],
           },
         },
+
+        {
+          name: "pack_index",
+          description: "Build/update the incremental commit-aware repo index (.dev-mcp/index.json). Unchanged files are never re-parsed. Call once, then pack_brief per task instead of re-exploring the repo.",
+          inputSchema: { type: "object", properties: { dir: { type: "string", description: "Project directory (defaults to CWD)" } } },
+        },
+        {
+          name: "pack_brief",
+          description: "Graph-first per-task brief from the incremental index: relevant files, symbols, dependency edges, recorded decisions, HEAD/branch/dirty. Read this INSTEAD of re-reading the project each prompt.",
+          inputSchema: { type: "object", properties: { task: { type: "string", description: "What you are about to do" }, dir: { type: "string" }, limit: { type: "number", default: 12 } } },
+        },
+        {
+          name: "pack_enforce",
+          description: "Idempotently install the graph-first rules block into AGENTS.md so agents query pack_brief before exploring and log why when they must read a full file.",
+          inputSchema: { type: "object", properties: { dir: { type: "string" } } },
+        },
+        {
+          name: "pack_benchmark",
+          description: "Honest anti-re-read benchmark: files / estimated tokens (chars/4) / measured seconds, cold full re-read vs warm incremental brief.",
+          inputSchema: { type: "object", properties: { task: { type: "string" }, dir: { type: "string" } } },
+        },
       ],
     }));
 
@@ -282,6 +303,10 @@ class ContextPackServer {
           case "pack_guard": return await this.guard(args || {});
           case "pack_telemetry": return await this.telemetry(args || {});
           case "pack_predictive_diff": return await this.predictiveDiff(args || {});
+          case "pack_index": return this.packIndex(args || {});
+          case "pack_brief": return this.packBrief(args || {});
+          case "pack_enforce": return this.packEnforce(args || {});
+          case "pack_benchmark": return this.packBenchmark(args || {});
           default: throw new Error(`Unknown tool: ${name}`);
         }
       } catch (e) {
@@ -735,6 +760,33 @@ class ContextPackServer {
     ];
 
     return { content: [{ type: "text", text: lines.join("\n") }] };
+  }
+
+  packIndex({ dir }) {
+    const { stats } = buildIndex(resolveDir(dir));
+    return { content: [{ type: "text", text: `Indexed ${stats.totalFiles} files (parsed ${stats.parsed}, reused ${stats.reused}, removed ${stats.removed}) in ${stats.ms}ms. HEAD ${stats.head ? stats.head.slice(0, 8) : "no-git"} (${stats.branch || "-"}), dirty ${stats.dirty}. Index: .dev-mcp/index.json (gitignore it).` }] };
+  }
+
+  packBrief({ task = "", dir, limit = 12 }) {
+    const b = brief(resolveDir(dir), task, { limit });
+    return { content: [{ type: "text", text: b.text }] };
+  }
+
+  packEnforce({ dir }) {
+    const r = enforce(resolveDir(dir));
+    return { content: [{ type: "text", text: `Graph-first rules ${r.action} in ${r.file}. Agents must call pack_brief before exploring and log why when reading a full file.` }] };
+  }
+
+  packBenchmark({ task = "", dir }) {
+    const b = benchmark(resolveDir(dir), task);
+    const text = [
+      "# Anti-re-read benchmark",
+      `Cold re-read: ${b.cold.files} files, ~${b.cold.estTokens} est. tokens, ${b.cold.ms}ms measured`,
+      `Warm brief:   ${b.warm.files} files re-parsed (${b.warm.reused} reused), ~${b.warm.estTokens} est. tokens, ${b.warm.ms}ms measured`,
+      `Saved: ${b.saved.files} files, ~${b.saved.estTokens} est. tokens (${b.saved.estTokenPct}%), ${b.saved.ms}ms`,
+      b.note,
+    ].join("\n");
+    return { content: [{ type: "text", text }] };
   }
 
   async run() {
