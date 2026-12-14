@@ -18,7 +18,7 @@ Published on npm as `@maximalabs/dev-mcp-suite`.
 
 **Stop re-pasting context over and over.** 
 
-**Dev MCP Suite** is a five local MCP servers (four core + optional armada), zero-telemetry local, zero-telemetry MCP (Model Context Protocol) servers built for solo developers and vibe coders. It equips your favorite AI agent (**Codex CLI, Hermes Agent, Google Antigravity, Claude Code, Cursor, Windsurf**) with permanent memory, anti-compaction handoffs, git-safe checkpoints, and offline vector search.
+**Dev MCP Suite** is five local, zero-telemetry MCP (Model Context Protocol) servers (four core + optional armada) built for solo developers and vibe coders. It equips your favorite AI agent (**Codex CLI, Hermes Agent, Google Antigravity, Claude Code, Cursor, Windsurf**) with permanent memory, anti-compaction handoffs, git-safe checkpoints, and offline vector search.
 
 ---
 

@@ -4,13 +4,16 @@ Maintained by Verry Simatupang (primary maintainer). Issues and
 Discussions are the triage queue; merges stay human-approved.
 
 ## Now
-- Merge OSS readiness (contributing, security policy, templates).
-- Sync GitHub Releases with npm versions.
-- README and positioning cleanup.
+- Land the open, CI-green PR queue in order: OSS readiness
+  (contributing, security policy, templates), security hardening,
+  troubleshooting guide, README/positioning cleanup, then the
+  anti-re-read index (see `docs/anti-reread.md` once merged).
+- Keep GitHub Releases in sync with npm versions.
 
 ## Next
 - Regression fixtures across MCP clients (Codex, Claude Code, Cursor).
-- Security hardening for checkpoint file operations and pack_audit.
+- Publish anti-re-read benchmark results from real repositories
+  (files / estimated tokens / measured seconds, method included).
 - Release checklist automation.
 
 ## Later
