@@ -8,7 +8,10 @@ import {
 } from "../_testkit/harness.mjs";
 import fs from "fs";
 import path from "path";
-import { computeStats, formatText, formatJson } from "../lib/stats.js";
+import { once } from "node:events";
+import { runInNewContext } from "node:vm";
+import { computeStats, DEFAULT_STATS_ROOT, formatText, formatJson, resolveStatsRoot } from "../lib/stats.js";
+import { startUiServer } from "../lib/ui-server.js";
 
 // ---- fixture helpers ----
 
@@ -224,6 +227,80 @@ describe("stats lib", () => {
     assertEqual(s.totals.notes, 0);
     assertEqual(s.projectCount, 0);
     rmrf(root);
+  });
+});
+
+// Execute the stats script served to the browser without running the canvas animation.
+async function renderStats(html, fetch) {
+  const script = html.match(/<script id="storage-stats">([\s\S]*?)<\/script>/);
+  assert(script, "dashboard includes a storage stats script");
+  const elements = {};
+  for (const [, id, hidden] of html.matchAll(/id="([\w-]+)"( hidden)?/g)) {
+    elements[id] = { hidden: Boolean(hidden) };
+  }
+  const document = { getElementById: id => elements[id] };
+  await runInNewContext(script[1], { document, fetch });
+  return elements;
+}
+
+describe("storage dashboard", () => {
+  it("resolves the stats root in CLI precedence order", () => {
+    const env = {};
+    assertEqual(resolveStatsRoot(env), DEFAULT_STATS_ROOT);
+    env.CHECKPOINT_DIR = path.join("first", "checkpoints");
+    assertEqual(resolveStatsRoot(env), "first");
+    env.JOURNAL_DIR = path.join("second", "journal");
+    assertEqual(resolveStatsRoot(env), "second");
+    env.MEMORY_VAULT_DIR = path.join("third", "vault");
+    assertEqual(resolveStatsRoot(env), "third");
+    env.STATS_ROOT = "explicit";
+    assertEqual(resolveStatsRoot(env), path.resolve("explicit"));
+  });
+
+  it("displays the configured storage totals and distinguishes empty storage from errors", async () => {
+    const { root } = setupRoot({
+      projects: [{ slug: "example", notes: 3, journal: { entries: 4 }, checkpoints: 2 }],
+    });
+    const previous = process.env.STATS_ROOT;
+    process.env.STATS_ROOT = root;
+    const server = startUiServer(0);
+    try {
+      await once(server, "listening");
+      const origin = "http://127.0.0.1:" + server.address().port;
+      const html = await (await fetch(origin)).text();
+      assert(!html.includes(root), "dashboard label omits the local path");
+      const api = await (await fetch(origin + "/api/stats")).json();
+      assertEqual(api.totals.notes, 3);
+      assertEqual(api.totals.journalProjects, 1);
+      assertEqual(api.totals.checkpoints, 2);
+      const stats = await renderStats(html, url => fetch(origin + url));
+      assertEqual(stats.statsList.hidden, false);
+      assertEqual(stats.statsMessage.hidden, true);
+      assertEqual(stats.notes.textContent, "3");
+      assertEqual(stats.journalProjects.textContent, "1");
+      assertEqual(stats.checkpoints.textContent, "2");
+
+      const empty = { totals: { notes: 0, journalProjects: 0, checkpoints: 0 } };
+      const zeros = await renderStats(html, async () => ({ ok: true, json: () => empty }));
+      assertEqual(zeros.statsList.hidden, false);
+      assertEqual(zeros.notes.textContent, "0");
+      const failures = [
+        { ok: false, json: () => empty },
+        { ok: true, json: () => ({ totals: { notes: 3 } }) },
+        { ok: true, json: () => ({ totals: { ...empty.totals, notes: -1 } }) },
+      ];
+      for (const response of failures) {
+        const error = await renderStats(html, async () => response);
+        assertEqual(error.statsList.hidden, true);
+        assertEqual(error.statsMessage.hidden, false);
+        assertIncludes(error.statsMessage.textContent, "unavailable");
+      }
+    } finally {
+      if (previous === undefined) delete process.env.STATS_ROOT;
+      else process.env.STATS_ROOT = previous;
+      await new Promise(resolve => server.close(resolve));
+      rmrf(root);
+    }
   });
 });
 
