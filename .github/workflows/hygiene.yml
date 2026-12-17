@@ -1,0 +1,32 @@
+name: hygiene
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Judul PR Conventional Commits
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          echo "$TITLE" | grep -Eq '^(feat|fix|docs|chore|refactor|test|ci|build|perf|revert|security)(\([a-z0-9._-]+\))?!?: .+' || { echo "Judul PR harus Conventional Commits: $TITLE"; exit 1; }
+      - name: Tanpa atribusi AI di commit PR
+        if: github.event_name == 'pull_request'
+        run: |
+          msgs=$(git log --format=%B origin/${{ github.base_ref }}..HEAD)
+          echo "$msgs" | grep -Eiq 'co-authored-by:.*(devin|claude|codex|gemini|gpt|ai)|generated (by|with).*(ai|devin|claude|codex|gemini)' && { echo "Atribusi AI dilarang"; exit 1; } || true
+      - name: Artefak runtime tidak ter-commit
+        run: |
+          bad=$(git ls-files | grep -E '\.(pid|log)$|(^|/)target/' || true)
+          [ -z "$bad" ] || { echo "$bad"; exit 1; }
+      - name: Pola secret kasar
+        run: |
+          hits=$(git grep -IlE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}' -- . ':!*.md' || true)
+          [ -z "$hits" ] || { echo "Pola secret di: $hits"; exit 1; }

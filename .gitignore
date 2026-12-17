@@ -11,3 +11,4 @@ journal/
 checkpoints/
 .backfill*-state.json
 *.tgz
+*.pid
