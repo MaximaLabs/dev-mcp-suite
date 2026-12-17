@@ -42,27 +42,47 @@ const CODE_EXT = new Set([
   ".java", ".rb", ".php", ".c", ".cpp", ".h", ".sh", ".vue", ".svelte",
 ]);
 const MAX_FILE_BYTES = 1_500_000;
-const DECISION_FILES = ["AGENTS.md", "PRD.md", ".dev-mcp/decisions.md", "CLAUDE.md"];
+const PARSER_VERSION = 2;
+const DECISION_FILES = [".dev-mcp/decisions.md", "AGENTS.md", "PRD.md", "CLAUDE.md"];
 
 export function estimateTokens(chars) {
   return Math.ceil(chars / 4);
 }
 
-function git(root, args) {
+function git(root, args, { trim = true } = {}) {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 5000 }).trim();
+    const out = execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
+    return trim ? out.trim() : out;
   } catch {
     return null;
   }
 }
 
+function parsePorcelainZ(status) {
+  const dirty = [];
+  const records = String(status || "").split("\0");
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    if (!record || record.length < 4) continue;
+    const xy = record.slice(0, 2);
+    const filePath = record.slice(3);
+    if (filePath) dirty.push(filePath);
+    if (xy.includes("R") || xy.includes("C")) {
+      const sourcePath = records[++i];
+      if (sourcePath) dirty.push(sourcePath);
+    }
+  }
+  return [...new Set(dirty)];
+}
+
 export function gitState(root) {
-  const headBranch = git(root, ["rev-parse", "HEAD", "--abbrev-ref", "HEAD"]);
-  if (!headBranch) return { head: null, branch: null, dirty: [] };
-  const [head, branch] = headBranch.split("\n");
-  const status = git(root, ["status", "--porcelain"]) || "";
-  const dirty = status.split("\n").filter(Boolean).map((l) => l.slice(3).trim()).filter(Boolean);
-  return { head, branch, dirty };
+  if (git(root, ["rev-parse", "--is-inside-work-tree"]) !== "true") {
+    return { head: null, branch: null, dirty: [], isGit: false };
+  }
+  const head = git(root, ["rev-parse", "--verify", "HEAD"]);
+  const branch = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  const status = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { trim: false }) || "";
+  return { head, branch, dirty: parsePorcelainZ(status), isGit: true };
 }
 
 function walk(root, rel = "", out = [], depth = 0) {
@@ -105,6 +125,15 @@ export function parseFile(content) {
   const symbols = [];
   const imports = [];
   const lines = content.split("\n");
+  const importPatterns = [
+    /(?:import|export)\s+[^"']*?\s+from\s*["']([^"']+)["']/g,
+    /\bimport\s*["']([^"']+)["']/g,
+    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
+    /\brequire\(\s*["']([^"']+)["']\s*\)/g,
+  ];
+  for (const re of importPatterns) {
+    for (const match of content.matchAll(re)) imports.push(match[1]);
+  }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     for (const re of SYMBOL_PATTERNS) {
@@ -115,9 +144,7 @@ export function parseFile(content) {
       }
     }
     let m;
-    if ((m = line.match(/(?:import|export)\s+[^"']*from\s+["']([^"']+)["']/))) imports.push(m[1]);
-    else if ((m = line.match(/require\(\s*["']([^"']+)["']\s*\)/))) imports.push(m[1]);
-    else if ((m = line.match(/^\s*use\s+([A-Za-z0-9_\\]+)\s*;/))) imports.push(m[1]);
+    if ((m = line.match(/^\s*use\s+([A-Za-z0-9_\\]+)\s*;/))) imports.push(m[1]);
     else if ((m = line.match(/^\s*(?:from|import)\s+([A-Za-z0-9_.]+)/)) && !line.includes("from \"") && !line.includes("from '")) imports.push(m[1]);
   }
   return { symbols, imports: [...new Set(imports)].slice(0, 60), lines: lines.length };
@@ -147,9 +174,53 @@ function resolveEdges(files) {
   }
 }
 
-export function loadIndex(root) {
+function canonicalRoot(root) {
+  return fs.realpathSync(path.resolve(root || process.cwd()));
+}
+
+function hasSymlinkComponent(root, rel) {
+  let current = root;
+  for (const part of rel.split(path.sep)) {
+    if (!part) continue;
+    current = path.join(current, part);
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
+    if (stat.isSymbolicLink()) return true;
+  }
+  return false;
+}
+
+function assertNoSymlinkedRepoPath(root, rel) {
+  if (hasSymlinkComponent(root, rel)) {
+    throw new Error(`Refusing to use symlinked repository path: ${rel}`);
+  }
+}
+
+function writeFileAtomicNoFollow(root, rel, content, mode = 0o600) {
+  assertNoSymlinkedRepoPath(root, rel);
+  const abs = path.join(root, rel);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  assertNoSymlinkedRepoPath(root, rel);
+  const tmp = `${abs}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
   try {
-    return JSON.parse(fs.readFileSync(path.join(root, INDEX_DIR, INDEX_FILE), "utf8"));
+    fs.writeFileSync(tmp, content, { mode, flag: "wx" });
+    fs.renameSync(tmp, abs);
+  } catch (error) {
+    try { fs.unlinkSync(tmp); } catch { /* cleanup best effort */ }
+    throw error;
+  }
+}
+
+export function loadIndex(root) {
+  const rel = path.join(INDEX_DIR, INDEX_FILE);
+  assertNoSymlinkedRepoPath(root, rel);
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, rel), "utf8"));
   } catch {
     return null;
   }
@@ -160,6 +231,7 @@ export function loadIndex(root) {
  * and re-parsed; unchanged files keep their previous entry untouched.
  */
 export function buildIndex(root, { write = true } = {}) {
+  root = canonicalRoot(root);
   const started = performance.now();
   const prev = loadIndex(root);
   const prevFiles = prev?.files || {};
@@ -180,34 +252,33 @@ export function buildIndex(root, { write = true } = {}) {
     if (stat.size > MAX_FILE_BYTES) continue;
     totalBytes += stat.size;
     const old = prevFiles[rel];
-    if (old && old.size === stat.size && old.mtimeMs === stat.mtimeMs) {
+    if (old && old.parserVersion === PARSER_VERSION && old.size === stat.size && old.mtimeMs === stat.mtimeMs) {
       files[rel] = old;
       reused++;
       continue;
     }
     const content = fs.readFileSync(abs, "utf8");
     const hash = crypto.createHash("sha256").update(content).digest("hex");
-    if (old && old.hash === hash) {
+    if (old && old.parserVersion === PARSER_VERSION && old.hash === hash) {
       files[rel] = { ...old, mtimeMs: stat.mtimeMs };
       reused++;
       continue;
     }
     const { symbols, imports, lines } = parseFile(content);
-    files[rel] = { size: stat.size, mtimeMs: stat.mtimeMs, hash, lines, symbols, imports, edges: [] };
+    files[rel] = { parserVersion: PARSER_VERSION, size: stat.size, mtimeMs: stat.mtimeMs, hash, lines, symbols, imports, edges: [] };
     parsed++;
   }
 
   resolveEdges(files);
   const removed = Object.keys(prevFiles).filter((rel) => !(rel in files)).length;
   const index = {
-    version: 1,
+    version: 2,
     generatedAt: new Date().toISOString(),
     git: gitState(root),
     files,
   };
   if (write) {
-    fs.mkdirSync(path.join(root, INDEX_DIR), { recursive: true });
-    fs.writeFileSync(path.join(root, INDEX_DIR, INDEX_FILE), JSON.stringify(index));
+    writeFileAtomicNoFollow(root, path.join(INDEX_DIR, INDEX_FILE), JSON.stringify(index), 0o600);
   }
   return {
     index,
@@ -229,6 +300,7 @@ function readDecisions(root, maxChars = 1200) {
   const chunks = [];
   for (const rel of DECISION_FILES) {
     try {
+      if (hasSymlinkComponent(root, rel)) continue;
       const txt = fs.readFileSync(path.join(root, rel), "utf8");
       // Headings + first lines only: decisions, not the whole PRD again.
       const picked = txt.split("\n").filter((l) => /^#{1,3}\s/.test(l) || /^[-*]\s/.test(l)).slice(0, 24);
@@ -243,6 +315,7 @@ function readDecisions(root, maxChars = 1200) {
  * reads INSTEAD of re-exploring the repo.
  */
 export function brief(root, task = "", { limit = 12 } = {}) {
+  root = canonicalRoot(root);
   const { index, stats } = buildIndex(root);
   const terms = String(task).toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2);
   const scored = Object.entries(index.files).map(([rel, e]) => {
@@ -255,7 +328,7 @@ export function brief(root, task = "", { limit = 12 } = {}) {
   const picked = (terms.length ? scored.filter((s) => s.score > 0) : scored).slice(0, limit);
   const lines = [
     `# Graph-first brief: ${path.basename(root)}`,
-    `HEAD ${index.git.head ? index.git.head.slice(0, 8) : "no-git"} (${index.git.branch || "-"}) | indexed ${stats.totalFiles} files | re-parsed ${stats.parsed}, reused ${stats.reused} | dirty ${stats.dirty}`,
+    `HEAD ${index.git.head ? index.git.head.slice(0, 8) : index.git.isGit ? "unborn" : "no-git"} (${index.git.branch || "-"}) | indexed ${stats.totalFiles} files | re-parsed ${stats.parsed}, reused ${stats.reused} | dirty ${stats.dirty}`,
     task ? `Task: ${task}` : "Task: (none given, showing dirty/top files)",
     "",
     "## Relevant files (read these only if the brief is not enough, and log why)",
@@ -295,7 +368,10 @@ export function enforcementBlock() {
 
 /** Idempotently install/refresh the graph-first block in AGENTS.md. */
 export function enforce(root, { write = true } = {}) {
-  const file = path.join(root, "AGENTS.md");
+  root = canonicalRoot(root);
+  const rel = "AGENTS.md";
+  assertNoSymlinkedRepoPath(root, rel);
+  const file = path.join(root, rel);
   let current = "";
   try {
     current = fs.readFileSync(file, "utf8");
@@ -310,7 +386,7 @@ export function enforce(root, { write = true } = {}) {
     next = current ? `${current.replace(/\s*$/, "")}\n\n${block}\n` : `${block}\n`;
     action = current ? "appended" : "created";
   }
-  if (write && action !== "already-current") fs.writeFileSync(file, next);
+  if (write && action !== "already-current") writeFileAtomicNoFollow(root, rel, next, 0o644);
   return { action, file, block };
 }
 
@@ -320,6 +396,7 @@ export function enforce(root, { write = true } = {}) {
  * measured. Cold seconds = measured read+parse of all files once.
  */
 export function benchmark(root, task = "") {
+  root = canonicalRoot(root);
   const coldStart = performance.now();
   const rels = walk(root).filter(isCodeFile);
   let coldChars = 0;
