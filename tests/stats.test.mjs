@@ -233,7 +233,7 @@ describe("stats lib", () => {
 });
 
 // Use the IDs and script actually shipped to the browser.
-async function renderStats(html, script, fetch) {
+async function renderStats(html, script, fetch, location = null) {
   const elements = {};
   for (const [, id, hidden] of html.matchAll(/id="([\w-]+)"( hidden)?/g)) {
     elements[id] = {
@@ -242,7 +242,7 @@ async function renderStats(html, script, fetch) {
     };
   }
   const document = { getElementById: id => elements[id] };
-  await runInNewContext(script, { document, fetch, AbortSignal });
+  await runInNewContext(script, { document, fetch, AbortSignal, location });
   return elements;
 }
 
@@ -334,6 +334,12 @@ describe("storage dashboard", () => {
       assertEqual(zeros.empty.hidden, false);
       assertEqual(zeros.coverage.hidden, true);
       assertEqual(zeros.notes.textContent, "0");
+      const requested = [];
+      await renderStats(html, script, async (url) => {
+        requested.push(url);
+        return { ok: true, json: () => empty };
+      }, { search: "?token=test-token" });
+      assertEqual(requested[0], "/api/stats?token=test-token");
       const failures = [
         { ok: false, json: () => empty },
         { ok: true, json: () => ({ totals: { notes: 3 } }) },
