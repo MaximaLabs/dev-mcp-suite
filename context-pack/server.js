@@ -20,6 +20,7 @@ import {
 import fs from "fs/promises";
 import path from "path";
 import { execSync } from "child_process";
+import { buildIndex, brief, enforce, benchmark } from "./repo-index.js";
 
 const IGNORE = new Set([
   "node_modules", ".git", ".next", "dist", "build", "target", ".venv",
