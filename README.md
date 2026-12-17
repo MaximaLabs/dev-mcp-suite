@@ -197,8 +197,6 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --doctor
 
 | Signal | Value |
 |---|---|
-| npm downloads (30 days) | ~792 |
-| GitHub stars | 96 |
 | CI | Node 18 / 20 / 22 + package smoke |
 | Publishing | npm OIDC trusted publishing |
 | License | MIT |
