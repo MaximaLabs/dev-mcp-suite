@@ -10,7 +10,9 @@ import fs from "fs";
 import path from "path";
 import { once } from "node:events";
 import { runInNewContext } from "node:vm";
-import { computeStats, DEFAULT_STATS_ROOT, formatText, formatJson, resolveStatsRoot } from "../lib/stats.js";
+import {
+  computeStats, computeStorageSummary, DEFAULT_STATS_ROOT, formatText, formatJson, resolveStatsRoot,
+} from "../lib/stats.js";
 import { startUiServer } from "../lib/ui-server.js";
 
 // ---- fixture helpers ----
@@ -230,20 +232,44 @@ describe("stats lib", () => {
   });
 });
 
-// Execute the stats script served to the browser without running the canvas animation.
-async function renderStats(html, fetch) {
-  const script = html.match(/<script id="storage-stats">([\s\S]*?)<\/script>/);
-  assert(script, "dashboard includes a storage stats script");
+// Use the IDs and script actually shipped to the browser.
+async function renderStats(html, script, fetch) {
   const elements = {};
   for (const [, id, hidden] of html.matchAll(/id="([\w-]+)"( hidden)?/g)) {
-    elements[id] = { hidden: Boolean(hidden) };
+    elements[id] = {
+      hidden: Boolean(hidden),
+      addEventListener(event, handler) { this[event] = handler; },
+    };
   }
   const document = { getElementById: id => elements[id] };
-  await runInNewContext(script[1], { document, fetch });
+  await runInNewContext(script, { document, fetch, AbortSignal });
   return elements;
 }
 
 describe("storage dashboard", () => {
+  it("matches detailed totals for missing, empty and multiline journal data", () => {
+    const { root, journal } = setupRoot({
+      projects: [
+        { slug: "sample", notes: 2, checkpoints: 1, journal: { entries: 1 } },
+        { slug: "absent", notes: 1 },
+      ],
+    });
+    try {
+      const file = path.join(journal, "sample", "journal.jsonl");
+      for (const content of ["", "\n".repeat(9000), "\n".repeat(4096) + "{}", "partial", "{}\r\n{}"]) {
+        fs.writeFileSync(file, content);
+        const summary = computeStorageSummary(root);
+        const report = computeStats({ root });
+        assertEqual(JSON.stringify(summary.totals), JSON.stringify(report.totals));
+        assertEqual(summary.projectCount, report.projectCount);
+        assertEqual(summary.noteProjects, 2);
+        assertEqual(summary.checkpointProjects, 1);
+      }
+    } finally {
+      rmrf(root);
+    }
+  });
+
   it("resolves the stats root in CLI precedence order", () => {
     const env = {};
     assertEqual(resolveStatsRoot(env), DEFAULT_STATS_ROOT);
@@ -259,45 +285,83 @@ describe("storage dashboard", () => {
 
   it("displays the configured storage totals and distinguishes empty storage from errors", async () => {
     const { root } = setupRoot({
-      projects: [{ slug: "example", notes: 3, journal: { entries: 4 }, checkpoints: 2 }],
+      projects: [
+        { slug: "example", notes: 3, journal: { entries: 4 } },
+        { slug: "other", checkpoints: 2 },
+      ],
     });
+    fs.mkdirSync(path.join(root, "vault", "example", "notes", "folder.md"));
     const previous = process.env.STATS_ROOT;
     process.env.STATS_ROOT = root;
     const server = startUiServer(0);
     try {
       await once(server, "listening");
+      assertEqual(server.address().address, "127.0.0.1");
       const origin = "http://127.0.0.1:" + server.address().port;
       const html = await (await fetch(origin)).text();
       assert(!html.includes(root), "dashboard label omits the local path");
-      const api = await (await fetch(origin + "/api/stats")).json();
+      assertIncludes(html, 'src="/dashboard.js"');
+      const script = await (await fetch(origin + "/dashboard.js")).text();
+      const response = await fetch(origin + "/api/stats");
+      assertEqual(response.headers.get("cache-control"), "no-store");
+      const api = await response.json();
+      assertEqual(Object.keys(api).sort().join(","), "checkpointProjects,noteProjects,projectCount,totals");
+      assertEqual(Object.keys(api.totals).sort().join(","), "checkpoints,journalProjects,notes");
       assertEqual(api.totals.notes, 3);
       assertEqual(api.totals.journalProjects, 1);
       assertEqual(api.totals.checkpoints, 2);
-      const stats = await renderStats(html, url => fetch(origin + url));
-      assertEqual(stats.statsList.hidden, false);
-      assertEqual(stats.statsMessage.hidden, true);
+      assertEqual(api.projectCount, 2);
+      const stats = await renderStats(html, script, url => fetch(origin + url));
+      assertEqual(stats.summary.hidden, false);
+      assertEqual(stats.empty.hidden, true);
       assertEqual(stats.notes.textContent, "3");
       assertEqual(stats.journalProjects.textContent, "1");
       assertEqual(stats.checkpoints.textContent, "2");
+      assertEqual(stats.noteBar.max, 2);
+      assertEqual(stats.noteBar.value, 1);
+      assertEqual(stats.checkpointBar.value, 1);
+      makeVaultSlug(path.join(root, "vault"), "other", { notes: 2 });
+      await stats.refresh.click();
+      assertEqual(stats.notes.textContent, "5");
+      assertEqual(stats.noteBar.value, 2);
 
-      const empty = { totals: { notes: 0, journalProjects: 0, checkpoints: 0 } };
-      const zeros = await renderStats(html, async () => ({ ok: true, json: () => empty }));
-      assertEqual(zeros.statsList.hidden, false);
+      const empty = {
+        totals: { notes: 0, journalProjects: 0, checkpoints: 0 },
+        projectCount: 0, noteProjects: 0, checkpointProjects: 0,
+      };
+      const zeros = await renderStats(html, script, async () => ({ ok: true, json: () => empty }));
+      assertEqual(zeros.summary.hidden, false);
+      assertEqual(zeros.empty.hidden, false);
+      assertEqual(zeros.coverage.hidden, true);
       assertEqual(zeros.notes.textContent, "0");
       const failures = [
         { ok: false, json: () => empty },
         { ok: true, json: () => ({ totals: { notes: 3 } }) },
-        { ok: true, json: () => ({ totals: { ...empty.totals, notes: -1 } }) },
+        { ok: true, json: () => ({ ...empty, totals: { ...empty.totals, notes: -1 } }) },
+        { ok: true, json: () => ({ ...empty, checkpointProjects: 1 }) },
       ];
       for (const response of failures) {
-        const error = await renderStats(html, async () => response);
-        assertEqual(error.statsList.hidden, true);
-        assertEqual(error.statsMessage.hidden, false);
-        assertIncludes(error.statsMessage.textContent, "unavailable");
+        const error = await renderStats(html, script, async () => response);
+        assertEqual(error.summary.hidden, true);
+        assertEqual(error.refresh.disabled, false);
+        assertIncludes(error.status.textContent, "tidak tersedia");
       }
+      const journalFile = path.join(root, "journal", "example", "journal.jsonl");
+      fs.unlinkSync(journalFile);
+      fs.mkdirSync(journalFile);
+      const unavailable = await fetch(origin + "/api/stats");
+      assertEqual(unavailable.status, 503);
+      assert(!(await unavailable.text()).includes(root), "error omits local paths");
+      await stats.refresh.click();
+      assertEqual(stats.summary.hidden, true);
+      fs.rmdirSync(journalFile);
+      await stats.refresh.click();
+      assertEqual(stats.summary.hidden, false);
+      assertEqual(stats.journalProjects.textContent, "0");
     } finally {
       if (previous === undefined) delete process.env.STATS_ROOT;
       else process.env.STATS_ROOT = previous;
+      server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
       rmrf(root);
     }

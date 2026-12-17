@@ -305,6 +305,27 @@ describe("project-memory", () => {
     rmrf(tmpRoot);
   });
 
+  it("memory_stats uses STATS_ROOT unless an explicit root is given", async () => {
+    const selected = tmpDir("pm-selected-");
+    const local = new McpClient(BIN, {
+      STATS_ROOT: selected,
+      MEMORY_VAULT_DIR: path.join(selected, "other", "vault"),
+    });
+    try {
+      const notes = path.join(selected, "vault", "example", "notes");
+      fs.mkdirSync(notes, { recursive: true });
+      fs.writeFileSync(path.join(notes, "note.md"), "# Example");
+      await local.start();
+      const first = await local.callTool("memory_stats", { json: true });
+      assertEqual(JSON.parse(first.text).totals.notes, 1);
+      const second = await local.callTool("memory_stats", { root: path.join(selected, "other"), json: true });
+      assertEqual(JSON.parse(second.text).totals.notes, 0);
+    } finally {
+      await local.stop();
+      rmrf(selected);
+    }
+  });
+
   it("memory_stats returns JSON when json=true", async () => {
     const tmpRoot = tmpDir("pm-stats-json-");
     fs.mkdirSync(path.join(tmpRoot, "vault", "demo2", "notes"), { recursive: true });
