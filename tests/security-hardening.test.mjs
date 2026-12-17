@@ -21,12 +21,15 @@ describe("security hardening", () => {
     assert(fs.readFileSync(bad, "utf8") === "{not json", "invalid JSON untouched");
 
     const good = path.join(DIR, "good.json");
-    fs.writeFileSync(good, JSON.stringify({ mcpServers: {} }));
+    fs.writeFileSync(good, JSON.stringify({ mcpServers: { devjournal: { env: { MCP_TEST_FLAG: "1" }, disabled: true } } }));
     await configureJsonClient(good);
     const backups = fs.readdirSync(DIR).filter((f) => f.startsWith("good.json.bak-"));
     assert(backups.length === 1, "backup created");
     const cfg = JSON.parse(fs.readFileSync(good, "utf8"));
     assert(cfg.mcpServers.devjournal.args.includes(PINNED_PACKAGE), "pinned in config");
+    assert(cfg.mcpServers.devjournal.env.MCP_TEST_FLAG === "1", "existing env preserved");
+    assert(cfg.mcpServers.devjournal.disabled === true, "existing disabled flag preserved");
+    assert((fs.statSync(good).mode & 0o777) === 0o600, "config is owner-only");
   });
 
   it("ui server requires token and binds localhost", async () => {

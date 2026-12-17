@@ -52,6 +52,21 @@ describe("checkpoint", () => {
     assert(!fs.existsSync(path.join(PROJ, "src", "new.txt")), "new.txt not removed");
   });
 
+  it("refuses to restore through symlinked project paths", async () => {
+    const outside = tmpDir("cp-outside-");
+    const victim = path.join(outside, "a.txt");
+    fs.writeFileSync(victim, "outside victim\n");
+    fs.rmSync(path.join(PROJ, "src"), { recursive: true, force: true });
+    fs.symlinkSync(outside, path.join(PROJ, "src"), "dir");
+    const r = await client.callTool("checkpoint_restore", { dir: PROJ, id: cpId });
+    assert(r.isError, "expected symlinked restore path to be rejected");
+    assertIncludes(r.text, "symlinked path");
+    assert(fs.readFileSync(victim, "utf8") === "outside victim\n", "outside file must not be overwritten");
+    fs.rmSync(path.join(PROJ, "src"), { force: true });
+    fs.mkdirSync(path.join(PROJ, "src"), { recursive: true });
+    rmrf(outside);
+  });
+
   it("errors on unknown id", async () => {
     const r = await client.callTool("checkpoint_diff", { dir: PROJ, id: "nope-123" });
     assert(r.isError, "expected error flag");

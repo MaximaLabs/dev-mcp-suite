@@ -79,7 +79,7 @@ describe("devjournal", () => {
 
   it("lists expected tools", async () => {
     const tools = await client.listTools();
-    for (const t of ["journal_log", "journal_handoff", "journal_resume", "journal_timeline", "journal_search", "journal_clear_handoff"])
+    for (const t of ["journal_log", "journal_handoff", "journal_resume", "journal_timeline", "journal_search", "journal_standup", "journal_compress", "journal_clear_handoff"])
       assert(tools.includes(t), `missing ${t}`);
   });
 
@@ -118,6 +118,16 @@ describe("devjournal", () => {
     const r = await client.callTool("journal_search", { dir: PROJ, query: "auth login refresh" });
     assertIncludes(r.text, "[keyword]");
     assertIncludes(r.text, "Set up auth");
+  });
+
+  it("standup summarizes completed work, next steps, and blockers", async () => {
+    const r = await client.callTool("journal_standup", { dir: PROJ, sinceHours: 24 });
+    assert(!r.isError, r.text);
+    assertIncludes(r.text, "# Standup:");
+    assertIncludes(r.text, "Set up auth");
+    assertIncludes(r.text, "Implement refresh");
+    assertIncludes(r.text, "Refresh undecided");
+    assertIncludes(r.text, "Cookie or header?");
   });
 
   it("clears handoff", async () => {

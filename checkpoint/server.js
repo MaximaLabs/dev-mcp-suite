@@ -67,6 +67,24 @@ function validateId(id) {
   return id;
 }
 
+async function assertNoSymlinkComponents(root, dest, rel) {
+  const rootReal = await fs.realpath(root);
+  const relative = path.relative(root, dest);
+  let current = rootReal;
+  for (const part of relative.split(path.sep)) {
+    if (!part) continue;
+    current = path.join(current, part);
+    let stat;
+    try {
+      stat = await fs.lstat(current);
+    } catch (error) {
+      if (error.code === "ENOENT") return;
+      throw error;
+    }
+    if (stat.isSymbolicLink()) throw new Error(`Refusing to restore through symlinked path: ${rel}`);
+  }
+}
+
 // Minimal .gitignore matcher: comments, dir/, *.ext, name, /anchored, **.
 async function loadGitignore(root) {
   let raw = "";
@@ -266,7 +284,7 @@ class CheckpointServer {
       const h = hashContent(buf);
       const dest = joinUnder(snapDir, h);
       await fs.writeFile(dest, buf, { mode: 0o600 }).catch(() => {});
-      records[rel] = { hash: h, size: stat.size };
+      records[rel] = { hash: h, size: stat.size, mode: stat.mode & 0o777 };
       stored++;
     }
 
@@ -352,22 +370,30 @@ class CheckpointServer {
     if (!cp) throw new Error(`Checkpoint ${id} not found in ${p.slug}`);
     const snapDir = joinUnder(p.snaps, id);
     let restored = 0, removed = 0;
-    for (const [rel, rec] of Object.entries(cp.files)) {
-      if (!HASH_RE.test(rec.hash || "") || isSensitive(path.basename(rel))) continue;
+    const restorable = Object.entries(cp.files)
+      .filter(([rel, rec]) => HASH_RE.test(rec.hash || "") && !isSensitive(path.basename(rel)));
+    for (const [rel] of restorable) {
+      await assertNoSymlinkComponents(p.root, joinUnder(p.root, rel), rel);
+    }
+    for (const [rel, rec] of restorable) {
       const src = joinUnder(snapDir, rec.hash);
       const dest = joinUnder(p.root, rel);
       try {
         const buf = await fs.readFile(src);
         await fs.mkdir(path.dirname(dest), { recursive: true });
-        await fs.writeFile(dest, buf);
+        await fs.writeFile(dest, buf, { mode: Number.isInteger(rec.mode) ? rec.mode & 0o777 : 0o600 });
         restored++;
       } catch { /* ignore */ }
     }
     if (clean) {
       const d = await this.computeDiff(p, cp);
       for (const rel of d.added) {
-        await fs.unlink(joinUnder(p.root, rel)).catch(() => {});
-        removed++;
+        const dest = joinUnder(p.root, rel);
+        try {
+          await assertNoSymlinkComponents(p.root, dest, rel);
+          await fs.unlink(dest);
+          removed++;
+        } catch { /* skip unsafe or missing */ }
       }
     }
     return { content: [{ type: "text", text: `Restored ${restored} files from ${id}${clean ? `, removed ${removed} newer files` : ""} in ${p.slug}` }] };
