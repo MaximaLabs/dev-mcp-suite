@@ -43,16 +43,36 @@ function isSensitive(name) {
     n.includes("credential") || n.includes("secret") || n === ".npmrc" || n === ".netrc";
 }
 
-function assertAllowedDir(dir) {
+async function realpathResolvingMissing(target) {
+  const missing = [];
+  let current = path.resolve(target);
+  while (true) {
+    try {
+      const real = await fs.realpath(current);
+      return missing.reduce((acc, part) => path.join(acc, part), real);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      const parent = path.dirname(current);
+      if (parent === current) throw error;
+      missing.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+async function assertAllowedDir(dir) {
   const resolved = path.resolve(dir || process.cwd());
+  const canonical = await realpathResolvingMissing(resolved);
   const allowed = (process.env.CHECKPOINT_ALLOWED_DIRS || "")
     .split(path.delimiter).filter(Boolean).map((d) => path.resolve(d));
   const roots = allowed.length ? allowed : [os.homedir(), os.tmpdir(), process.cwd()];
-  const ok = roots.some((r) => resolved === r || resolved.startsWith(r + path.sep));
-  if (!ok || resolved === path.parse(resolved).root) {
+  const canonicalRoots = [];
+  for (const root of roots) canonicalRoots.push(await realpathResolvingMissing(root));
+  const ok = canonicalRoots.some((r) => canonical === r || canonical.startsWith(r + path.sep));
+  if (!ok || canonical === path.parse(canonical).root) {
     throw new Error(`Directory not allowed for checkpoint: ${resolved} (set CHECKPOINT_ALLOWED_DIRS)`);
   }
-  return resolved;
+  return canonical;
 }
 
 function joinUnder(root, rel) {
@@ -68,7 +88,7 @@ function validateId(id) {
 }
 
 async function assertNoSymlinkComponents(root, dest, rel) {
-  const rootReal = await fs.realpath(root);
+  const rootReal = await realpathResolvingMissing(root);
   const relative = path.relative(root, dest);
   let current = rootReal;
   for (const part of relative.split(path.sep)) {
@@ -78,7 +98,7 @@ async function assertNoSymlinkComponents(root, dest, rel) {
     try {
       stat = await fs.lstat(current);
     } catch (error) {
-      if (error.code === "ENOENT") return;
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return;
       throw error;
     }
     if (stat.isSymbolicLink()) throw new Error(`Refusing to restore through symlinked path: ${rel}`);
@@ -109,8 +129,7 @@ function isGitignored(matchers, rel, isDir) {
   const base = path.basename(rel);
   for (const m of matchers) {
     if (m.dirOnly && !isDir && !posix.includes(m.pat + "/")) continue;
-    if (m.rx.test(posix) || (!m.anchored && m.rx.test(base)) ||
-        posix.split("/").some((seg) => m.rx.test(seg))) return true;
+    if (m.rx.test(posix) || (!m.anchored && m.rx.test(base))) return true;
   }
   return false;
 }
@@ -161,8 +180,8 @@ class CheckpointServer {
     this.setup();
   }
 
-  paths(dir) {
-    const root = assertAllowedDir(dir);
+  async paths(dir) {
+    const root = await assertAllowedDir(dir);
     const s = slug(root);
     const projectDir = joinUnder(path.resolve(ROOT), s);
     return {
@@ -265,7 +284,7 @@ class CheckpointServer {
   }
 
   async create({ dir, label }) {
-    const p = this.paths(dir);
+    const p = await this.paths(dir);
     const files = await walk(p.root);
     const id = cpId();
     const snapDir = joinUnder(p.snaps, id);
@@ -295,7 +314,7 @@ class CheckpointServer {
   }
 
   async list({ dir }) {
-    const p = this.paths(dir);
+    const p = await this.paths(dir);
     const m = await this.loadManifest(p);
     const cps = Object.values(m.checkpoints || {}).sort((a, b) => (a.created < b.created ? 1 : -1));
     if (!cps.length) return { content: [{ type: "text", text: `No checkpoints for ${p.slug} yet.` }] };
@@ -323,7 +342,7 @@ class CheckpointServer {
 
   async diff({ id, dir, detailed = false }) {
     validateId(id);
-    const p = this.paths(dir);
+    const p = await this.paths(dir);
     const m = await this.loadManifest(p);
     const cp = m.checkpoints?.[id];
     if (!cp) throw new Error(`Checkpoint ${id} not found in ${p.slug}`);
@@ -364,7 +383,7 @@ class CheckpointServer {
 
   async restore({ id, dir, clean = false }) {
     validateId(id);
-    const p = this.paths(dir);
+    const p = await this.paths(dir);
     const m = await this.loadManifest(p);
     const cp = m.checkpoints?.[id];
     if (!cp) throw new Error(`Checkpoint ${id} not found in ${p.slug}`);
@@ -375,16 +394,26 @@ class CheckpointServer {
     for (const [rel] of restorable) {
       await assertNoSymlinkComponents(p.root, joinUnder(p.root, rel), rel);
     }
-    for (const [rel, rec] of restorable) {
-      const src = joinUnder(snapDir, rec.hash);
-      const dest = joinUnder(p.root, rel);
-      try {
-        const buf = await fs.readFile(src);
-        await fs.mkdir(path.dirname(dest), { recursive: true });
-        await fs.writeFile(dest, buf, { mode: Number.isInteger(rec.mode) ? rec.mode & 0o777 : 0o600 });
-        restored++;
-      } catch { /* ignore */ }
-    }
+    const writeEntries = async (entries) => {
+      let written = 0;
+      const failed = [];
+      for (const [rel, rec] of entries) {
+        const src = joinUnder(snapDir, rec.hash);
+        const dest = joinUnder(p.root, rel);
+        try {
+          await assertNoSymlinkComponents(p.root, dest, rel);
+          const buf = await fs.readFile(src);
+          await fs.mkdir(path.dirname(dest), { recursive: true });
+          await fs.writeFile(dest, buf, { mode: Number.isInteger(rec.mode) ? rec.mode & 0o777 : 0o600 });
+          written++;
+        } catch {
+          failed.push([rel, rec]);
+        }
+      }
+      return { written, failed };
+    };
+    const firstPass = await writeEntries(restorable);
+    restored += firstPass.written;
     if (clean) {
       const d = await this.computeDiff(p, cp);
       for (const rel of d.added) {
@@ -395,13 +424,17 @@ class CheckpointServer {
           removed++;
         } catch { /* skip unsafe or missing */ }
       }
+      if (firstPass.failed.length) {
+        const retry = await writeEntries(firstPass.failed);
+        restored += retry.written;
+      }
     }
     return { content: [{ type: "text", text: `Restored ${restored} files from ${id}${clean ? `, removed ${removed} newer files` : ""} in ${p.slug}` }] };
   }
 
   async del({ id, dir }) {
     validateId(id);
-    const p = this.paths(dir);
+    const p = await this.paths(dir);
     const m = await this.loadManifest(p);
     if (!m.checkpoints?.[id]) throw new Error(`Checkpoint ${id} not found in ${p.slug}`);
     await fs.rm(joinUnder(p.snaps, id), { recursive: true, force: true }).catch(() => {});

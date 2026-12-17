@@ -617,9 +617,18 @@ class ContextPackServer {
       hasPkg = true;
     } catch {}
 
-    const runScript = (argv, label) => {
+    const runScript = (bin, args, label) => {
+      const isWindowsBatch = process.platform === "win32" && (bin === "npm" || bin === "npx");
+      const command = isWindowsBatch ? `${bin}.cmd` : bin;
       try {
-        const out = execFileSync(argv[0], argv.slice(1), { cwd: root, encoding: "utf8", timeout: 15000, stdio: ["pipe", "pipe", "pipe"] });
+        const out = execFileSync(command, args, {
+          cwd: root,
+          encoding: "utf8",
+          timeout: 15000,
+          stdio: ["pipe", "pipe", "pipe"],
+          shell: isWindowsBatch,
+          windowsVerbatimArguments: isWindowsBatch,
+        });
         return { label, status: "PASS 🟢", output: out.slice(0, 500) };
       } catch (e) {
         const errOut = (e.stdout || "") + "\n" + (e.stderr || "");
@@ -630,17 +639,17 @@ class ContextPackServer {
     const results = [];
     if (hasPkg && pkg.scripts) {
       if ((checkType === "all" || checkType === "typecheck") && (pkg.scripts.typecheck || pkg.scripts["check-types"])) {
-        results.push(runScript(["npm", "run", pkg.scripts.typecheck ? "typecheck" : "check-types"], "Typecheck"));
+        results.push(runScript("npm", ["run", pkg.scripts.typecheck ? "typecheck" : "check-types"], "Typecheck"));
       } else if (hasPkg && await fs.access(path.join(root, "tsconfig.json")).then(() => true).catch(() => false)) {
-        results.push(runScript(["npx", "tsc", "--noEmit"], "Typecheck (tsc)"));
+        results.push(runScript("npx", ["tsc", "--noEmit"], "Typecheck (tsc)"));
       }
 
       if ((checkType === "all" || checkType === "lint") && pkg.scripts.lint) {
-        results.push(runScript(["npm", "run", "lint"], "Linter"));
+        results.push(runScript("npm", ["run", "lint"], "Linter"));
       }
 
       if ((checkType === "all" || checkType === "test") && pkg.scripts.test) {
-        results.push(runScript(["npm", "test"], "Test Suite"));
+        results.push(runScript("npm", ["test"], "Test Suite"));
       }
     }
 

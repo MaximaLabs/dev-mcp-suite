@@ -1,4 +1,5 @@
 import fs from "fs";
+import net from "net";
 import path from "path";
 import { describe, it, assert, run, tmpDir, rmrf } from "../_testkit/harness.mjs";
 import { configureJsonClient, PINNED_PACKAGE } from "../lib/init-wizard.js";
@@ -41,6 +42,18 @@ describe("security hardening", () => {
     assert(noAuth.status === 401, "401 without token");
     const ok = await fetch(`http://127.0.0.1:${port}/api/stats?token=test-token-123`);
     assert(ok.status === 200, "200 with token");
+    const malformed = await new Promise((resolve, reject) => {
+      const chunks = [];
+      const sock = net.createConnection(port, "127.0.0.1");
+      sock.once("connect", () => sock.write("GET /%zz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"));
+      sock.on("data", (chunk) => chunks.push(chunk));
+      sock.once("error", reject);
+      sock.once("close", () => resolve(Buffer.concat(chunks).toString("utf8")));
+      setTimeout(() => { sock.destroy(); reject(new Error("malformed request timed out")); }, 3000);
+    });
+    assert(malformed.includes(" 401 "), "malformed URL receives a controlled 401");
+    const after = await fetch(`http://127.0.0.1:${port}/api/stats?token=test-token-123`);
+    assert(after.status === 200, "server survives malformed URL");
     await new Promise((r) => server.close(r));
   });
 
