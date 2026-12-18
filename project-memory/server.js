@@ -34,7 +34,7 @@ import { deterministicEnabled } from "./env.js";
 import { ensureGraphState, resolveLink, loadNoteBody } from "./graph.js";
 import { loadGlobalNotes } from "./global-index.js";
 import { findDuplicateCandidates } from "./dedup.js";
-import { computeStats, formatText, formatJson } from "../lib/stats.js";
+import { computeStats, formatText, formatJson, resolveStatsRoot } from "../lib/stats.js";
 import { broadcastSwarmEvent, getSwarmTimeline } from "./swarm.js";
 import { runAutoIndexer } from "./auto-indexer.js";
 
@@ -382,7 +382,7 @@ class ProjectMemoryServer {
           inputSchema: {
             type: "object",
             properties: {
-              root: { type: "string", description: "Storage root (default: ~/.codex/memories or first env var of MEMORY_VAULT_DIR / JOURNAL_DIR / CHECKPOINT_DIR)" },
+              root: { type: "string", description: "Overrides STATS_ROOT, the configured store parent, or ~/.ai-shared-memory" },
               top: { type: "number", description: "How many entries in top-project / recent-activity lists (default 10)", default: 10 },
               json: { type: "boolean", description: "Return machine-readable JSON instead of human text", default: false },
             },
@@ -831,15 +831,7 @@ class ProjectMemoryServer {
   }
 
   async stats({ root: explicitRoot, top = 10, json = false } = {}) {
-    const root = explicitRoot
-      ? path.resolve(explicitRoot)
-      : (process.env.MEMORY_VAULT_DIR
-          ? path.dirname(process.env.MEMORY_VAULT_DIR)
-          : process.env.JOURNAL_DIR
-            ? path.dirname(process.env.JOURNAL_DIR)
-            : process.env.CHECKPOINT_DIR
-              ? path.dirname(process.env.CHECKPOINT_DIR)
-              : path.join(os.homedir(), ".ai-shared-memory"));
+    const root = explicitRoot ? path.resolve(explicitRoot) : resolveStatsRoot();
     const stats = computeStats({ root, topLimit: top });
     const text = json ? formatJson(stats) : formatText(stats);
     return { content: [{ type: "text", text }] };
