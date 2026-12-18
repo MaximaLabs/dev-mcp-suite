@@ -109,8 +109,11 @@ function extractSymbols(content, ext) {
     /^\s*export\s+(?:default\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)/,
     /^\s*export\s+(?:const|let|var)\s+([A-Za-z0-9_]+)\s*=/,
     /^\s*export\s+(?:abstract\s+)?class\s+([A-Za-z0-9_]+)/,
+    /^\s*export\s+(?:interface|type)\s+([A-Za-z0-9_]+)/,
     /^\s*(?:async\s+)?function\s+([A-Za-z0-9_]+)/,
     /^\s*class\s+([A-Za-z0-9_]+)/,
+    /^\s*interface\s+([A-Za-z0-9_]+)/,
+    /^\s*(?:app|router)\.(get|post|put|patch|delete)\s*\(\s*["'`]([^"'`]+)["'`]/,
     /^\s*def\s+([A-Za-z0-9_]+)/,
     /^\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)/,
     /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z0-9_]+)/,
@@ -119,11 +122,57 @@ function extractSymbols(content, ext) {
   for (let i = 0; i < lines.length; i++) {
     for (const re of patterns) {
       const m = lines[i].match(re);
-      if (m) { syms.push({ name: m[1], line: i + 1 }); break; }
+      if (m) {
+        const name = m[2] ? `${m[1].toUpperCase()} ${m[2]}` : m[1];
+        syms.push({ name, line: i + 1, signature: lines[i].trim().slice(0, 160) });
+        break;
+      }
     }
     if (syms.length >= 80) break;
   }
   return syms;
+}
+
+function extractImports(content) {
+  const imports = [];
+  const re = /(?:import|export)\s+.*?\s+from\s+["']([^"']+)["']|require\(["']([^"']+)["']\)|import\(["']([^"']+)["']\)/g;
+  let match;
+  while ((match = re.exec(content)) !== null) {
+    const spec = match[1] || match[2] || match[3];
+    if (spec) imports.push(spec);
+  }
+  return [...new Set(imports)].slice(0, 30);
+}
+
+function resolveTargetInside(root, target) {
+  const raw = String(target || "").trim();
+  if (!raw) throw new Error("target is required");
+  if (path.isAbsolute(raw)) throw new Error(`Target must be relative to project root: ${target}`);
+  const abs = path.resolve(root, raw);
+  if (abs !== root && !abs.startsWith(root + path.sep)) {
+    throw new Error(`Target escapes project root: ${target}`);
+  }
+  return abs;
+}
+
+function capLines(lines, maxLines) {
+  const max = Math.max(20, Math.min(300, Number(maxLines) || 150));
+  if (lines.length <= max) return lines.join("\n");
+  return [...lines.slice(0, max - 1), `... truncated (${lines.length - max + 1} more lines)`].join("\n");
+}
+
+async function realpathInside(root, abs, target) {
+  const rootReal = await fs.realpath(root).catch(() => path.resolve(root));
+  let real;
+  try {
+    real = await fs.realpath(abs);
+  } catch {
+    throw new Error(`Target not found: ${target}`);
+  }
+  if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
+    throw new Error(`Target escapes project root: ${target}`);
+  }
+  return { real, rootReal };
 }
 
 class ContextPackServer {
@@ -303,6 +352,7 @@ class ContextPackServer {
           case "pack_impact": return await this.impact(args || {});
           case "pack_guard": return await this.guard(args || {});
           case "pack_telemetry": return await this.telemetry(args || {});
+          case "pack_dense_brief": return await this.denseBrief(args || {});
           case "pack_predictive_diff": return await this.predictiveDiff(args || {});
           case "pack_index": return this.packIndex(args || {});
           case "pack_brief": return this.packBrief(args || {});
@@ -631,6 +681,98 @@ class ContextPackServer {
     ];
 
     return { content: [{ type: "text", text: lines.join("\n") }] };
+  }
+
+  async denseBrief({ target, dir, maxLines = 150 }) {
+    const root = resolveDir(dir);
+    const relTarget = String(target || "").replace(/\\/g, "/").replace(/^\.\//, "") || ".";
+    const abs = resolveTargetInside(root, relTarget);
+    if (isSensitiveName(path.basename(abs))) throw new Error(`Dense brief refuses sensitive file: ${relTarget}`);
+    const { real: targetPath, rootReal } = await realpathInside(root, abs, relTarget);
+    const stat = await fs.stat(targetPath);
+    const lines = [];
+    if (stat.isFile()) {
+      if (stat.size > MAX_FILE_BYTES) throw new Error(`File too large for dense brief: ${relTarget}`);
+      const content = await fs.readFile(targetPath, "utf8");
+      const ext = path.extname(targetPath);
+      const rel = path.relative(rootReal, targetPath) || path.basename(targetPath);
+      const syms = extractSymbols(content, ext);
+      const imports = extractImports(content);
+      lines.push(
+        `# Dense Brief: ${rel}`,
+        `Path: ${targetPath}`,
+        `Type: file | Extension: ${ext || "none"} | Lines: ${content.split("\n").length} | Size: ${stat.size} bytes`,
+        `Symbols (${syms.length}):`,
+        ...(syms.length ? syms.slice(0, 30).map((s) => `- L${s.line} ${s.signature || s.name}`) : ["- none detected"]),
+        `Imports (${imports.length}): ${imports.length ? imports.join(", ") : "none"}`,
+      );
+      return { content: [{ type: "text", text: capLines(lines, maxLines) }] };
+    }
+    if (!stat.isDirectory()) throw new Error(`Target is neither file nor directory: ${relTarget}`);
+
+    const entries = await walk(targetPath, "", [], 0, 3);
+    const files = entries.filter((e) => !e.dir);
+    const dirs = entries.filter((e) => e.dir);
+    const stack = await detectStack(targetPath, entries);
+    let branch = "no-git";
+    try {
+      branch = execSync("git branch --show-current", { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || "detached";
+    } catch {}
+    let pkg = null;
+    try {
+      pkg = JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8"));
+    } catch {}
+    const scripts = Object.entries(pkg?.scripts || {}).slice(0, 8).map(([name, cmd]) => `- ${name}: ${cmd}`);
+    const keyFiles = entries.filter((e) => !e.dir && KEY_FILES.includes(e.rel.split("/").pop())).slice(0, 12).map((e) => e.rel);
+    const extensionCounts = new Map();
+    for (const file of files) {
+      const ext = path.extname(file.rel) || "(none)";
+      extensionCounts.set(ext, (extensionCounts.get(ext) || 0) + 1);
+    }
+    const extSummary = [...extensionCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([ext, count]) => `${ext} ${count}`).join(", ");
+    const topDirs = dirs.filter((d) => !d.rel.includes("/")).slice(0, 12).map((d) => {
+      const count = files.filter((f) => f.rel.startsWith(`${d.rel}/`)).length;
+      return `- ${d.rel}/ (${count} files)`;
+    });
+    const codeFiles = files
+      .filter((f) => CODE_EXT.has(path.extname(f.rel)))
+      .sort((a, b) => {
+        const score = (rel) => (/^(src|lib|app|server|bin|tools)\//.test(rel) ? 0 : 1) + rel.split("/").length / 100;
+        return score(a.rel) - score(b.rel) || a.rel.localeCompare(b.rel);
+      })
+      .slice(0, 8);
+    const symbolLines = [];
+    for (const file of codeFiles) {
+      const fileAbs = path.join(targetPath, file.rel);
+      const display = path.relative(rootReal, fileAbs) || file.rel;
+      try {
+        const fileStat = await fs.stat(fileAbs);
+        if (fileStat.size > MAX_FILE_BYTES) continue;
+        const content = await fs.readFile(fileAbs, "utf8");
+        const syms = extractSymbols(content, path.extname(file.rel)).slice(0, 12);
+        symbolLines.push(`- ${display}: ${syms.length ? syms.map((s) => `${s.signature || s.name} L${s.line}`).join(", ") : "no symbols detected"}`);
+      } catch {}
+    }
+    const entrypoints = [
+      pkg?.main,
+      typeof pkg?.bin === "string" ? pkg.bin : pkg?.bin ? Object.values(pkg.bin)[0] : null,
+      ...files.map((f) => f.rel).filter((rel) => /^(index|main|server|app)\.[cm]?[jt]s$|^(index|main|server|app)\.tsx?$/.test(path.basename(rel))).slice(0, 6),
+    ].filter(Boolean);
+    lines.push(
+      `# Dense Brief: ${relTarget}`,
+      `Path: ${targetPath}`,
+      `Stack: ${stack.join(", ") || "unknown"} | Branch: ${branch} | Files: ${files.length} | Dirs: ${dirs.length}`,
+      `Extensions: ${extSummary || "none"}`,
+      `Entry points: ${[...new Set(entrypoints)].join(", ") || "none detected"}`,
+      `Key files: ${keyFiles.join(", ") || "none detected"}`,
+      "Commands:",
+      ...(scripts.length ? scripts : ["- none detected"]),
+      "Top-level directories:",
+      ...(topDirs.length ? topDirs : ["- none"]),
+      "Representative symbols:",
+      ...(symbolLines.length ? symbolLines : ["- none detected"]),
+    );
+    return { content: [{ type: "text", text: capLines(lines, maxLines) }] };
   }
 
   async guard({ dir, checkType = "all" }) {

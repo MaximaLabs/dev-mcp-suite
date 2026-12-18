@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [master, main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -28,6 +31,8 @@ jobs:
           done
 
       - name: Run test suite (offline)
+        env:
+          NO_NETWORK: "1"
         run: node run-tests.mjs
 
   package-smoke:
@@ -40,19 +45,5 @@ jobs:
         with:
           node-version: 20.x
 
-      - name: Test package tarball install
-        run: |
-          set -euo pipefail
-          EXPECTED="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("package.json","utf8")).version)')"
-          TARBALL="$(npm pack | tail -n 1)"
-          TMP="$(mktemp -d)"
-          cp "$TARBALL" "$TMP/"
-          cd "$TMP"
-          npm init -y >/dev/null
-          npm install "./$TARBALL" --no-audit --no-fund
-          for bin in project-memory devjournal checkpoint context-pack; do
-            GOT="$(node "./node_modules/@maximalabs/dev-mcp-suite/bin/$bin.mjs" --version)"
-            echo "$bin -> $GOT"
-            test "$GOT" = "$EXPECTED"
-          done
-          node "./node_modules/@maximalabs/dev-mcp-suite/bin/init.mjs" --dry-run
+      - name: Install tarball and check every declared CLI
+        run: node scripts/smoke-package.mjs

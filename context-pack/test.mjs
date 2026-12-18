@@ -94,6 +94,34 @@ describe("context-pack", () => {
     assertIncludes(bench.text, "Anti-re-read benchmark");
     assertIncludes(bench.text, "chars/4");
   });
+
+  it("dense brief summarizes a project directory without dumping files", async () => {
+    const r = await client.callTool("pack_dense_brief", { dir: PROJ, target: ".", maxLines: 80 });
+    assert(!r.isError, r.text);
+    assertIncludes(r.text, "Dense Brief");
+    assertIncludes(r.text, "Next.js");
+    assertIncludes(r.text, "test: vitest");
+    assertIncludes(r.text, "src/auth.ts");
+    assertIncludes(r.text, "login");
+  });
+
+  it("dense brief summarizes a single file and rejects root escapes", async () => {
+    const file = await client.callTool("pack_dense_brief", { dir: PROJ, target: "src/auth.ts", maxLines: 40 });
+    assert(!file.isError, file.text);
+    assertIncludes(file.text, "src/auth.ts");
+    assertIncludes(file.text, "AuthService");
+
+    const escape = await client.callTool("pack_dense_brief", { dir: PROJ, target: "../outside" });
+    assert(escape.isError, "expected path escape to be rejected");
+
+    const outsideFile = path.join(path.dirname(PROJ), "ctx-outside-target.txt");
+    fs.writeFileSync(outsideFile, "outside project contents\n");
+    const linkPath = path.join(PROJ, "outside-link.txt");
+    try { fs.unlinkSync(linkPath); } catch {}
+    fs.symlinkSync(outsideFile, linkPath);
+    const symlink = await client.callTool("pack_dense_brief", { dir: PROJ, target: "outside-link.txt" });
+    assert(symlink.isError, "expected symlink escape to be rejected");
+  });
 });
 
 await client.start();
