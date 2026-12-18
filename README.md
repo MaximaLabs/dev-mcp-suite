@@ -8,6 +8,11 @@
 [![license](https://img.shields.io/npm/l/@maximalabs/dev-mcp-suite.svg)](./LICENSE)
 [![node](https://img.shields.io/node/v/@maximalabs/dev-mcp-suite.svg)](https://nodejs.org)
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="art/devmcp-flow-light.svg">
+  <img src="art/devmcp-flow.svg" alt="dev-mcp-suite — The Recall Bench: jurnal DEVJOURNAL menulis slip sesi, pres CONTEXT-PACK mengemas tumpukan konteks jadi bundel, lemari kartu PROJECT-MEMORY mengarsipkan dengan kaca pembesar, rak canister CHECKPOINT menyimpan rol titik-pulih" width="720">
+</picture>
+
 Published on npm as `@maximalabs/dev-mcp-suite`.
 
 ---
@@ -54,11 +59,11 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --help
 
 | Server | What it does | Key Tools |
 |---|---|---|
-| **`project-memory`** | **Obsidian-Grade Knowledge Vault**: Persistent Markdown notes, wiki-links (`[[note]]`), MOC generation, zero-dependency local 384-d vector search (`MCP_LOCAL_EMBED=true`), multi-agent swarm stream, and autonomous background git observer (`memory_auto_index`). | `memory_save`, `memory_recall`, `memory_list`, `memory_get`, `memory_link`, `memory_moc`, `memory_graph`, `memory_dedup`, `memory_broadcast`, `memory_swarm_timeline`, `memory_auto_index` |
-| **`devjournal`** | **Anti-Compaction Session Timeline**: Logs progress, saves handoffs, restores full context, and compresses session logs into shorter handoff summaries. | `journal_log`, `journal_handoff`, `journal_resume`, `journal_timeline`, `journal_search`, `journal_compress`, `journal_clear_handoff` |
-| **`checkpoint`** | **Git-Independent Snapshots**: Take 1-second file snapshots before risky AI refactors. Compare diffs and revert instantly without touching your git tree. | `checkpoint_create`, `checkpoint_list`, `checkpoint_diff`, `checkpoint_restore`, `checkpoint_delete` |
-| **`context-pack`** | **Repository briefings and preflight checks**: Token-efficient briefings, dependency blast-radius analysis (`pack_impact`), self-healing preflight checks (`pack_guard`), live log telemetry (`pack_telemetry`), predictive contract diff simulation (`pack_predictive_diff`), and security auditing (`pack_audit`). | `pack_overview`, `pack_tree`, `pack_outline`, `pack_search`, `pack_audit`, `pack_impact`, `pack_guard`, `pack_telemetry`, `pack_predictive_diff` |
-| **`armada`** *(opsional)* | **Fleet Ops Control Plane**: Watch heartbeats and enqueue policy-gated jobs on many hosts through an [Armada bus](https://github.com/MaximaLabs/armada) — outbound-only, no SSH fan-in. Host policy grants/denies every job (allowlist → user → root → docker sandbox). *Needs `ARMADA_BUS_URL` + `ARMADA_BUS_TOKEN`; not auto-wired by `init` since it points at YOUR fleet.* | `fleet_health`, `fleet_jobs`, `job_post`, `job_status`, `job_watch`, `job_tail`, `job_cancel`, `bus_note`, `bus_read` |
+| 🧠 **`project-memory`** | **Obsidian-Grade Knowledge Vault**: Persistent Markdown notes, wiki-links (`[[note]]`), MOC generation, zero-dependency local 384-d vector search (`MCP_LOCAL_EMBED=true`), multi-agent swarm stream, and autonomous background git observer (`memory_auto_index`). | `memory_save`, `memory_recall`, `memory_list`, `memory_get`, `memory_link`, `memory_moc`, `memory_graph`, `memory_dedup`, `memory_broadcast`, `memory_swarm_timeline`, `memory_auto_index` |
+| 📜 **`devjournal`** | **Anti-Compaction Session Timeline**: Logs progress, saves handoffs, restores full context, and compresses session logs to cut token costs ~90%. | `journal_log`, `journal_handoff`, `journal_resume`, `journal_timeline`, `journal_search`, `journal_compress`, `journal_clear_handoff` |
+| 🛡️ **`checkpoint`** | **Git-Independent Snapshots**: Take 1-second file snapshots before risky AI refactors. Compare diffs and revert instantly without touching your git tree. | `checkpoint_create`, `checkpoint_list`, `checkpoint_diff`, `checkpoint_restore`, `checkpoint_delete` |
+| 🔍 **`context-pack`** | **Repository briefings and preflight checks**: Anti-re-read incremental index and graph-first per-task briefs (`pack_brief`, see `docs/anti-reread.md`), token-efficient briefings, dependency blast-radius analysis (`pack_impact`), self-healing preflight checks (`pack_guard`), live log telemetry (`pack_telemetry`), predictive contract diff simulation (`pack_predictive_diff`), and security auditing (`pack_audit`). | `pack_overview`, `pack_tree`, `pack_outline`, `pack_search`, `pack_audit`, `pack_impact`, `pack_guard`, `pack_telemetry`, `pack_predictive_diff`, `pack_index`, `pack_brief`, `pack_enforce`, `pack_benchmark` |
+| 🛰️ **`armada`** *(opsional)* | **Fleet Ops Control Plane**: Watch heartbeats and enqueue policy-gated jobs on many hosts through an [Armada bus](https://github.com/MaximaLabs/armada) — outbound-only, no SSH fan-in. Host policy grants/denies every job (allowlist → user → root → docker sandbox). *Needs `ARMADA_BUS_URL` + `ARMADA_BUS_TOKEN`; not auto-wired by `init` since it points at YOUR fleet.* | `fleet_health`, `fleet_jobs`, `job_post`, `job_status`, `job_watch`, `job_tail`, `job_cancel`, `bus_note`, `bus_read` |
 
 ---
 
@@ -154,6 +159,7 @@ See detailed client setup guides in [`docs/clients/`](docs/clients/).
 
 ### Daily workflow
 
+- **Every Task**: Run `pack_brief "<task>"` first — incremental index, no re-reading the project each prompt (see `docs/anti-reread.md`).
 - **Session Start**: Run `pack_overview` + `journal_resume` + `memory_recall "<topic>"` to get oriented in seconds.
 - **Before Risky Changes**: Run `checkpoint_create` to create a safe recovery point.
 - **While Coding**: Run `memory_save` to store architectural decisions, and `pack_audit` before committing.

@@ -22,7 +22,7 @@ const client = new McpClient(SERVER, {});
 describe("context-pack", () => {
   it("lists expected tools", async () => {
     const tools = await client.listTools();
-    for (const t of ["pack_overview", "pack_tree", "pack_outline", "pack_search", "pack_audit", "pack_impact", "pack_guard"])
+    for (const t of ["pack_overview", "pack_tree", "pack_outline", "pack_search", "pack_audit", "pack_impact", "pack_guard", "pack_index", "pack_brief", "pack_enforce", "pack_benchmark"])
       assert(tools.includes(t), `missing ${t}`);
   });
 
@@ -72,6 +72,27 @@ describe("context-pack", () => {
   it("guard runs toolchain checks", async () => {
     const r = await client.callTool("pack_guard", { dir: PROJ });
     assertIncludes(r.text, "Guard Pre-flight Diagnostics");
+  });
+
+  it("index and brief are callable through MCP", async () => {
+    const indexed = await client.callTool("pack_index", { dir: PROJ });
+    assert(!indexed.isError, indexed.text);
+    assertIncludes(indexed.text, "Indexed");
+
+    const brief = await client.callTool("pack_brief", { dir: PROJ, task: "fix auth login", limit: 5 });
+    assert(!brief.isError, brief.text);
+    assertIncludes(brief.text, "Graph-first brief");
+    assertIncludes(brief.text, "src/auth.ts");
+    assertIncludes(brief.text, "login");
+
+    const enforced = await client.callTool("pack_enforce", { dir: PROJ });
+    assert(!enforced.isError, enforced.text);
+    assertIncludes(fs.readFileSync(path.join(PROJ, "AGENTS.md"), "utf8"), "dev-mcp-suite:graph-first:start");
+
+    const bench = await client.callTool("pack_benchmark", { dir: PROJ, task: "auth" });
+    assert(!bench.isError, bench.text);
+    assertIncludes(bench.text, "Anti-re-read benchmark");
+    assertIncludes(bench.text, "chars/4");
   });
 
   it("dense brief summarizes a project directory without dumping files", async () => {
