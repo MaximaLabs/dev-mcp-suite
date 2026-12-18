@@ -5,7 +5,7 @@ import { checkForUpdates } from "../lib/update-check.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-function pkgVersion() {
+export function pkgVersion() {
   try {
     const raw = fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8");
     return JSON.parse(raw).version || "unknown";
@@ -42,9 +42,6 @@ function doctorLines(meta) {
 }
 
 export function handleCliMeta(meta) {
-  // Non-blocking update check on startup (cached 24h, logged to stderr)
-  checkForUpdates().catch(() => {});
-
   const argv = process.argv.slice(2);
   if (argv.includes("-v") || argv.includes("--version")) {
     process.stdout.write(`${pkgVersion()}\n`);
@@ -69,5 +66,7 @@ export function handleCliMeta(meta) {
     process.stdout.write(doctorLines(meta).join("\n") + "\n");
     process.exit(0);
   }
+  // Only server startup needs the update check. Metadata flags stay local.
+  checkForUpdates().catch(() => {});
   return false;
 }
