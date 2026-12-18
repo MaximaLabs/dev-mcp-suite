@@ -1,41 +1,40 @@
-# Dev MCP Suite 🚀
+# Dev MCP Suite
 
-> **Give your AI Coding Assistant Permanent Brain Power & Zero Memory Loss.**
+> Local-first MCP servers that give coding agents persistent project memory, session handoff/resume, and git-independent checkpoints. Zero telemetry, any MCP client.
 
 [![CI](https://github.com/MaximaLabs/dev-mcp-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/MaximaLabs/dev-mcp-suite/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/@maximalabs/dev-mcp-suite.svg)](https://www.npmjs.com/package/@maximalabs/dev-mcp-suite)
 [![npm downloads](https://img.shields.io/npm/dm/@maximalabs/dev-mcp-suite.svg)](https://www.npmjs.com/package/@maximalabs/dev-mcp-suite)
 [![license](https://img.shields.io/npm/l/@maximalabs/dev-mcp-suite.svg)](./LICENSE)
 [![node](https://img.shields.io/node/v/@maximalabs/dev-mcp-suite.svg)](https://nodejs.org)
-[![Saweria](https://img.shields.io/badge/Saweria-Dukung%20Proyek-FAAE2B?style=flat&logo=saweria&logoColor=black)](https://saweria.co/sijuling)
 
 Published on npm as `@maximalabs/dev-mcp-suite`.
 
 ---
 
-### 😩 Sound Familiar?
+### The problem
 
 > *"You spent 45 minutes explaining your database schema and architecture to your AI agent. Then... **'Context window compacted'** or session restarted. Boom. Your AI forgot everything and started hallucinating variable names."*
 
 **Stop re-pasting context over and over.** 
 
-**Dev MCP Suite** is a suite of four local, zero-telemetry MCP (Model Context Protocol) servers built for solo developers and vibe coders. It equips your favorite AI agent (**Codex CLI, Hermes Agent, Google Antigravity, Claude Code, Cursor, Windsurf**) with permanent memory, anti-compaction handoffs, git-safe checkpoints, and offline vector search.
+**Dev MCP Suite** is five local, zero-telemetry MCP (Model Context Protocol) servers (four core + optional armada) built for solo developers and vibe coders. It equips your favorite AI agent (**Codex CLI, Hermes Agent, Google Antigravity, Claude Code, Cursor, Windsurf**) with permanent memory, anti-compaction handoffs, git-safe checkpoints, and offline vector search.
 
 ---
 
-### ⚡ Before & After Dev MCP Suite
+### Before and after
 
-| Without Dev MCP Suite 🥱 | With Dev MCP Suite ⚡ |
+| Without Dev MCP Suite | With Dev MCP Suite |
 |---|---|
 | Re-explaining project setup every time session resets | One-command `journal_resume` recovers context instantly |
 | AI forgets architectural decisions and preferences | Obsidian-compatible Markdown vault retains knowledge permanently |
 | Wasted git commits just to save temporary experiments | Git-independent `checkpoint_create` & instant rollback |
 | Accidental secret/API key leaks committed to GitHub | Built-in `pack_audit` flags missing `.gitignore` & leaked keys |
-| Locked into a proprietary hosted backend | 100% Local-first, zero cloud lock-in, zero telemetry |
+| Locked into a proprietary hosted backend | Local-first, zero cloud lock-in, zero telemetry |
 
 ---
 
-### ⚡ 10-Second Quickstart
+### Quickstart
 
 Automatically configure all installed AI tools (Codex CLI, Claude Code, Cursor, Windsurf, Hermes, Antigravity) with 1 command:
 
@@ -51,30 +50,30 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --help
 
 ---
 
-### 🛠️ The 4 Superpowers (MCP Servers)
+### The five servers
 
-| Server | Superpower | Key Tools |
+| Server | What it does | Key Tools |
 |---|---|---|
-| 🧠 **`project-memory`** | **Obsidian-Grade Knowledge Vault**: Persistent Markdown notes, wiki-links (`[[note]]`), MOC generation, zero-dependency local 384-d vector search (`MCP_LOCAL_EMBED=true`), multi-agent swarm stream, and autonomous background git observer (`memory_auto_index`). | `memory_save`, `memory_recall`, `memory_list`, `memory_get`, `memory_link`, `memory_moc`, `memory_graph`, `memory_dedup`, `memory_broadcast`, `memory_swarm_timeline`, `memory_auto_index` |
-| 📜 **`devjournal`** | **Anti-Compaction Session Timeline**: Logs progress, saves handoffs, restores full context, and compresses session logs to cut token costs ~90%. | `journal_log`, `journal_handoff`, `journal_resume`, `journal_timeline`, `journal_search`, `journal_compress`, `journal_clear_handoff` |
-| 🛡️ **`checkpoint`** | **Git-Independent Snapshots**: Take 1-second file snapshots before risky AI refactors. Compare diffs and revert instantly without touching your git tree. | `checkpoint_create`, `checkpoint_list`, `checkpoint_diff`, `checkpoint_restore`, `checkpoint_delete` |
-| 🔍 **`context-pack`** | **Autonomous Agent OS**: Token-efficient briefings, dependency blast-radius analysis (`pack_impact`), self-healing preflight checks (`pack_guard`), live log telemetry (`pack_telemetry`), predictive contract diff simulation (`pack_predictive_diff`), and security auditing (`pack_audit`). | `pack_overview`, `pack_tree`, `pack_outline`, `pack_search`, `pack_audit`, `pack_impact`, `pack_guard`, `pack_telemetry`, `pack_predictive_diff` |
-| 🛰️ **`armada`** *(opsional)* | **Fleet Ops Control Plane**: Watch heartbeats and enqueue policy-gated jobs on many hosts through an [Armada bus](https://github.com/MaximaLabs/armada) — outbound-only, no SSH fan-in. Host policy grants/denies every job (allowlist → user → root → docker sandbox). *Needs `ARMADA_BUS_URL` + `ARMADA_BUS_TOKEN`; not auto-wired by `init` since it points at YOUR fleet.* | `fleet_health`, `fleet_jobs`, `job_post`, `job_status`, `job_watch`, `job_tail`, `job_cancel`, `bus_note`, `bus_read` |
+| **`project-memory`** | **Obsidian-Grade Knowledge Vault**: Persistent Markdown notes, wiki-links (`[[note]]`), MOC generation, zero-dependency local 384-d vector search (`MCP_LOCAL_EMBED=true`), multi-agent swarm stream, and autonomous background git observer (`memory_auto_index`). | `memory_save`, `memory_recall`, `memory_list`, `memory_get`, `memory_link`, `memory_moc`, `memory_graph`, `memory_dedup`, `memory_broadcast`, `memory_swarm_timeline`, `memory_auto_index` |
+| **`devjournal`** | **Anti-Compaction Session Timeline**: Logs progress, saves handoffs, restores full context, and compresses session logs into shorter handoff summaries. | `journal_log`, `journal_handoff`, `journal_resume`, `journal_timeline`, `journal_search`, `journal_compress`, `journal_clear_handoff` |
+| **`checkpoint`** | **Git-Independent Snapshots**: Take 1-second file snapshots before risky AI refactors. Compare diffs and revert instantly without touching your git tree. | `checkpoint_create`, `checkpoint_list`, `checkpoint_diff`, `checkpoint_restore`, `checkpoint_delete` |
+| **`context-pack`** | **Repository briefings and preflight checks**: Token-efficient briefings, dependency blast-radius analysis (`pack_impact`), self-healing preflight checks (`pack_guard`), live log telemetry (`pack_telemetry`), predictive contract diff simulation (`pack_predictive_diff`), and security auditing (`pack_audit`). | `pack_overview`, `pack_tree`, `pack_outline`, `pack_search`, `pack_audit`, `pack_impact`, `pack_guard`, `pack_telemetry`, `pack_predictive_diff` |
+| **`armada`** *(opsional)* | **Fleet Ops Control Plane**: Watch heartbeats and enqueue policy-gated jobs on many hosts through an [Armada bus](https://github.com/MaximaLabs/armada) — outbound-only, no SSH fan-in. Host policy grants/denies every job (allowlist → user → root → docker sandbox). *Needs `ARMADA_BUS_URL` + `ARMADA_BUS_TOKEN`; not auto-wired by `init` since it points at YOUR fleet.* | `fleet_health`, `fleet_jobs`, `job_post`, `job_status`, `job_watch`, `job_tail`, `job_cancel`, `bus_note`, `bus_read` |
 
 ---
 
-### 🧠 Intelligent Local-First Semantic Search
+### Intelligent Local-First Semantic Search
 
 `memory_recall` automatically selects the best available search engine on your machine:
 
-1. **Local Offline Vector Search (`v1.8.0`)** — Set `MCP_LOCAL_EMBED=true` to use the built-in, zero-dependency 384-dimensional term-frequency hashing vector engine. Sub-millisecond execution, zero network requests, 100% private.
+1. **Local Offline Vector Search (`v1.8.0`)** — Set `MCP_LOCAL_EMBED=true` to use the built-in, zero-dependency 384-dimensional term-frequency hashing vector engine. Runs locally, no network request.
 2. **Remote Embeddings (Optional)** — Connect any OpenAI-compatible `/v1/embeddings` endpoint (OpenAI, Cloudflare Workers AI, Ollama, LM Studio, 9router, OpenRouter).
 3. **LLM Reranking (Optional)** — Hybrid keyword pre-filter followed by LLM reranking for high-precision recall.
 4. **Keyword Fallback** — Always-available offline fallback if no network or API keys exist.
 
 ---
 
-### 🔌 Plug & Play with Any MCP Client
+### Works with any MCP client
 
 #### 1. Codex CLI (`~/.codex/config.toml`)
 ```toml
@@ -149,11 +148,11 @@ jadi kredensial berbagi satu tempat. `ARMADA_BUS_URL` adalah *origin* bus
 tanpa suffix `/bus`. Ingat: grant dieksekusi oleh policy di host target —
 mode `user`/`root`/`sandbox` hanya jalan bila host mengizinkan agenmu.
 
-👉 See detailed client setup guides in [`docs/clients/`](docs/clients/).
+See detailed client setup guides in [`docs/clients/`](docs/clients/).
 
 ---
 
-### 🚀 Daily Solo Developer Workflow
+### Daily workflow
 
 - **Session Start**: Run `pack_overview` + `journal_resume` + `memory_recall "<topic>"` to get oriented in seconds.
 - **Before Risky Changes**: Run `checkpoint_create` to create a safe recovery point.
@@ -162,7 +161,7 @@ mode `user`/`root`/`sandbox` hanya jalan bila host mengizinkan agenmu.
 
 ---
 
-### 📊 Utility CLIs Included
+### Utility CLIs
 
 Install globally with `npm i -g @maximalabs/dev-mcp-suite` to access built-in maintenance tools:
 
@@ -170,7 +169,7 @@ Install globally with `npm i -g @maximalabs/dev-mcp-suite` to access built-in ma
 - `prune` — Safely clean up temporary project scratch files (`prune --yes`).
 - `provider-smoke` — Probe configured LLM providers (chat & embedding endpoints) for health and latency.
 
-### 🩺 Troubleshooting
+### Troubleshooting
 
 Every server binary answers standard flags without starting the MCP loop:
 
@@ -189,16 +188,34 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --doctor
 
 ---
 
-### 🔒 Privacy & Local-First Philosophy
+### Privacy and local-first design
 
 - **Zero Cloud Backend**: Everything is saved locally as plain Markdown & JSON files on your hard drive (`~/.ai-shared-memory` or project directory).
 - **Zero Telemetry**: No tracking, no user accounts, no phoning home.
-- **Network Isolation Ready**: Set `MCP_DETERMINISTIC_FALLBACK=true` for 100% air-gapped, offline operations.
+- **Network Isolation Ready**: Set `MCP_DETERMINISTIC_FALLBACK=true` for air-gapped, offline operations.
 - See detailed [privacy and data flow documentation](docs/privacy.md).
+
+### Maintenance signals
+
+| Signal | Value |
+|---|---|
+| CI | Node 18 / 20 / 22 + package smoke |
+| Publishing | npm OIDC trusted publishing |
+| License | MIT |
+| Telemetry | none |
+
+### Handoff flow
+
+```text
+session start -> journal_resume + memory_recall
+before risky change -> checkpoint_create
+during work -> memory_save, pack_audit
+session end -> journal_handoff
+```
 
 ---
 
-### ☕ Support / Donasi
+### Support
 
 Jika `@maximalabs/dev-mcp-suite` membantu alur kerja pengkodean Anda dan menghemat waktu Anda, dukung pengembangan proyek open-source ini melalui Saweria (QRIS, GoPay, DANA, OVO, ShopeePay):
 
@@ -206,6 +223,6 @@ Jika `@maximalabs/dev-mcp-suite` membantu alur kerja pengkodean Anda dan menghem
 
 ---
 
-### 📄 License
+### License
 
 MIT © Verry Simatupang — see [LICENSE](./LICENSE).
