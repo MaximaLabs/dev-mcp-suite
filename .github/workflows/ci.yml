@@ -47,3 +47,13 @@ jobs:
 
       - name: Install tarball and check every declared CLI
         run: node scripts/smoke-package.mjs
+
+  art:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+      - run: node art/build.mjs && node art/build.mjs --light
+      - run: git diff --exit-code -- art/devmcp-flow.svg art/devmcp-flow-light.svg
