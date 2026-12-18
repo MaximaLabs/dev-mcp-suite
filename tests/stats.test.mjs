@@ -293,16 +293,17 @@ describe("storage dashboard", () => {
     fs.mkdirSync(path.join(root, "vault", "example", "notes", "folder.md"));
     const previous = process.env.STATS_ROOT;
     process.env.STATS_ROOT = root;
-    const server = startUiServer(0);
+    const token = "stats-test-token";
+    const server = startUiServer(0, { token });
     try {
       await once(server, "listening");
       assertEqual(server.address().address, "127.0.0.1");
       const origin = "http://127.0.0.1:" + server.address().port;
-      const html = await (await fetch(origin)).text();
+      const html = await (await fetch(origin + "/?token=" + token)).text();
       assert(!html.includes(root), "dashboard label omits the local path");
       assertIncludes(html, 'src="/dashboard.js"');
-      const script = await (await fetch(origin + "/dashboard.js")).text();
-      const response = await fetch(origin + "/api/stats");
+      const script = await (await fetch(origin + "/dashboard.js?token=" + token)).text();
+      const response = await fetch(origin + "/api/stats?token=" + token);
       assertEqual(response.headers.get("cache-control"), "no-store");
       const api = await response.json();
       assertEqual(Object.keys(api).sort().join(","), "checkpointProjects,noteProjects,projectCount,totals");
@@ -311,7 +312,7 @@ describe("storage dashboard", () => {
       assertEqual(api.totals.journalProjects, 1);
       assertEqual(api.totals.checkpoints, 2);
       assertEqual(api.projectCount, 2);
-      const stats = await renderStats(html, script, url => fetch(origin + url));
+      const stats = await renderStats(html, script, url => fetch(origin + url), { search: "?token=" + token });
       assertEqual(stats.summary.hidden, false);
       assertEqual(stats.empty.hidden, true);
       assertEqual(stats.notes.textContent, "3");
@@ -355,7 +356,7 @@ describe("storage dashboard", () => {
       const journalFile = path.join(root, "journal", "example", "journal.jsonl");
       fs.unlinkSync(journalFile);
       fs.mkdirSync(journalFile);
-      const unavailable = await fetch(origin + "/api/stats");
+      const unavailable = await fetch(origin + "/api/stats?token=" + token);
       assertEqual(unavailable.status, 503);
       assert(!(await unavailable.text()).includes(root), "error omits local paths");
       await stats.refresh.click();

@@ -231,6 +231,7 @@ class DevJournalServer {
           case "journal_clear_handoff": return await this.clearHandoff(args || {});
           case "journal_daily": return await this.daily(args || {});
           case "initialize_agent_session": return await this.initializeAgent(args || {});
+          case "journal_standup": return await this.standup(args || {});
           case "journal_compress": return await this.compress(args || {});
           default: throw new Error(`Unknown tool: ${name}`);
         }
@@ -397,6 +398,30 @@ class DevJournalServer {
     const content = greeting + resumeData.content[0].text + rules;
     
     return { content: [{ type: "text", text: content }] };
+  }
+
+  async standup({ dir, sinceHours = 24 }) {
+    const p = this.paths(dir);
+    const cutoff = Date.now() - Math.max(1, Number(sinceHours) || 24) * 3600_000;
+    const entries = (await this.readEntries(p, 200))
+      .filter((e) => { const t = Date.parse(e.ts); return Number.isNaN(t) || t >= cutoff; });
+    let handoff = null;
+    try { handoff = JSON.parse(await fs.readFile(p.handoff, "utf8")); } catch { /* none */ }
+    const pick = (types) => entries.filter((e) => types.includes(e.type))
+      .map((e) => `- ${e.title}${e.body ? ` — ${e.body.split("\n")[0].slice(0, 120)}` : ""}`);
+    const section = (title, lines) => `## ${title}\n${lines.length ? lines.join("\n") : "- (none)"}`;
+    const inProgress = handoff?.next_steps?.length
+      ? handoff.next_steps.map((x) => `- ${x}`) : pick(["note", "idea", "handoff"]);
+    const blockers = [...pick(["blocker"]),
+      ...(handoff?.open_questions || []).map((x) => `- ${x}`)];
+    const text = [
+      `# Standup: ${p.slug} (last ${sinceHours}h)`, "",
+      section("Completed", pick(["done"])), "",
+      section("In Progress", inProgress), "",
+      section("Blockers", blockers), "",
+      section("Decisions", pick(["decision"])),
+    ].join("\n");
+    return { content: [{ type: "text", text }] };
   }
 
   async compress({ dir, limit = 50, maxTokens = 500 }) {

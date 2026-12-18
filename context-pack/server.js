@@ -19,7 +19,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import fs from "fs/promises";
 import path from "path";
-import { execSync } from "child_process";
+import { execFileSync, execSync } from "child_process";
 import { buildIndex, brief, enforce, benchmark } from "./repo-index.js";
 
 const IGNORE = new Set([
@@ -507,14 +507,14 @@ class ContextPackServer {
     // git presence and status
     let gitRoot = null;
     try {
-      const g = execSync("git rev-parse --show-toplevel", { cwd: root, encoding: "utf8", timeout: 3000 }).trim();
+      const g = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: root, encoding: "utf8", timeout: 3000 }).trim();
       gitRoot = g;
     } catch { /* not a git repo */ }
 
     let gitStatus = [];
     if (gitRoot) {
       try {
-        const out = execSync("git status --porcelain", { cwd: root, encoding: "utf8", timeout: 5000 });
+        const out = execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8", timeout: 5000 });
         gitStatus = out.trim().split("\n").filter(Boolean).map((line) => {
           const code = line.slice(0, 2);
           const file = line.slice(3);
@@ -533,7 +533,7 @@ class ContextPackServer {
     };
     const isIgnored = (rel) => {
       try {
-        execSync(`git check-ignore -q -- "${rel}"`, { cwd: root, timeout: 2000 });
+        execFileSync("git", ["check-ignore", "-q", "--", rel], { cwd: root, timeout: 2000 });
         return true;
       } catch { return false; }
     };
@@ -785,9 +785,18 @@ class ContextPackServer {
       hasPkg = true;
     } catch {}
 
-    const runScript = (cmd, label) => {
+    const runScript = (bin, args, label) => {
+      const isWindowsBatch = process.platform === "win32" && (bin === "npm" || bin === "npx");
+      const command = isWindowsBatch ? `${bin}.cmd` : bin;
       try {
-        const out = execSync(cmd, { cwd: root, encoding: "utf8", timeout: 15000, stdio: ["pipe", "pipe", "pipe"] });
+        const out = execFileSync(command, args, {
+          cwd: root,
+          encoding: "utf8",
+          timeout: 15000,
+          stdio: ["pipe", "pipe", "pipe"],
+          shell: isWindowsBatch,
+          windowsVerbatimArguments: isWindowsBatch,
+        });
         return { label, status: "PASS 🟢", output: out.slice(0, 500) };
       } catch (e) {
         const errOut = (e.stdout || "") + "\n" + (e.stderr || "");
@@ -798,17 +807,17 @@ class ContextPackServer {
     const results = [];
     if (hasPkg && pkg.scripts) {
       if ((checkType === "all" || checkType === "typecheck") && (pkg.scripts.typecheck || pkg.scripts["check-types"])) {
-        results.push(runScript("npm run " + (pkg.scripts.typecheck ? "typecheck" : "check-types"), "Typecheck"));
+        results.push(runScript("npm", ["run", pkg.scripts.typecheck ? "typecheck" : "check-types"], "Typecheck"));
       } else if (hasPkg && await fs.access(path.join(root, "tsconfig.json")).then(() => true).catch(() => false)) {
-        results.push(runScript("npx tsc --noEmit", "Typecheck (tsc)"));
+        results.push(runScript("npx", ["tsc", "--noEmit"], "Typecheck (tsc)"));
       }
 
       if ((checkType === "all" || checkType === "lint") && pkg.scripts.lint) {
-        results.push(runScript("npm run lint", "Linter"));
+        results.push(runScript("npm", ["run", "lint"], "Linter"));
       }
 
       if ((checkType === "all" || checkType === "test") && pkg.scripts.test) {
-        results.push(runScript("npm test", "Test Suite"));
+        results.push(runScript("npm", ["test"], "Test Suite"));
       }
     }
 
