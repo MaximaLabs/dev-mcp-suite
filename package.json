@@ -61,6 +61,7 @@
     "armada/*.js",
     "armada/package.json",
     "lib/*.js",
+    "lib/dashboard/*",
     "backfill-sessions-v2.mjs",
     "run-tests.mjs",
     "docs/**/*.md",

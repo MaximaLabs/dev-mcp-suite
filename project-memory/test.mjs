@@ -305,6 +305,27 @@ describe("project-memory", () => {
     rmrf(tmpRoot);
   });
 
+  it("memory_stats uses STATS_ROOT unless an explicit root is given", async () => {
+    const selected = tmpDir("pm-selected-");
+    const local = new McpClient(BIN, {
+      STATS_ROOT: selected,
+      MEMORY_VAULT_DIR: path.join(selected, "other", "vault"),
+    });
+    try {
+      const notes = path.join(selected, "vault", "example", "notes");
+      fs.mkdirSync(notes, { recursive: true });
+      fs.writeFileSync(path.join(notes, "note.md"), "# Example");
+      await local.start();
+      const first = await local.callTool("memory_stats", { json: true });
+      assertEqual(JSON.parse(first.text).totals.notes, 1);
+      const second = await local.callTool("memory_stats", { root: path.join(selected, "other"), json: true });
+      assertEqual(JSON.parse(second.text).totals.notes, 0);
+    } finally {
+      await local.stop();
+      rmrf(selected);
+    }
+  });
+
   it("memory_stats returns JSON when json=true", async () => {
     const tmpRoot = tmpDir("pm-stats-json-");
     fs.mkdirSync(path.join(tmpRoot, "vault", "demo2", "notes"), { recursive: true });
@@ -468,6 +489,39 @@ describe("project-memory", () => {
     fs.writeFileSync(paths.indexFile, JSON.stringify(index, null, 2));
     const r = await client.callTool("memory_link", { dir: DEMO, id });
     assertIncludes(r.text, "Legacy Target");
+  });
+
+  it("memory_import_session extracts decisions and makes them searchable", async () => {
+    const importDir = "/tmp/pm-import-project";
+    const dummyToken = ["sk", "test000000000000000000000"].join("-");
+    const sessionText = [
+      JSON.stringify({ role: "user", content: "We decided to use local-first storage for MCP memory." }),
+      JSON.stringify({ role: "assistant", content: "Root cause was a race in checkpoint restore; fixed by atomic writes." }),
+      "Plain architecture tradeoff: keep zero-dependency vector search for offline use.",
+      `Security decision: rotate API keys monthly. api_key=${dummyToken}`,
+    ].join("\n");
+    const r = await client.callTool("memory_import_session", {
+      dir: importDir,
+      title: "Import Test Session",
+      sessionText,
+      tags: ["session-import"],
+    });
+    assert(!r.isError, r.text);
+    assertIncludes(r.text, "Imported session");
+    assertIncludes(r.text, "extracted");
+
+    const recall = await client.callTool("memory_recall", {
+      dir: importDir,
+      query: "local-first storage offline vector",
+      mode: "keyword",
+    });
+    assertIncludes(recall.text, "local-first storage");
+    assertIncludes(recall.text, "zero-dependency vector search");
+    const paths = projectPathsForTest(importDir);
+    const notesDir = path.join(paths.projectDir, "notes");
+    const persisted = fs.readdirSync(notesDir).map((file) => fs.readFileSync(path.join(notesDir, file), "utf8")).join("\n");
+    assert(!persisted.includes(dummyToken), "raw credential-like token must not be persisted");
+    assertIncludes(persisted, "[REDACTED]");
   });
 
   it("deletes a note", async () => {

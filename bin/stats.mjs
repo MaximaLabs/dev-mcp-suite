@@ -5,14 +5,12 @@
  * Usage:
  *   stats [--root <path>] [--json] [--top N] [--help] [--version]
  *
- * Default storage root: ~/.codex/memories (override via --root or
- * MEMORY_VAULT_DIR / JOURNAL_DIR / CHECKPOINT_DIR siblings).
+ * Storage root: --root, STATS_ROOT, a configured store's parent or ~/.ai-shared-memory.
  */
 import fs from "fs";
-import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
-import { computeStats, formatText, formatJson } from "../lib/stats.js";
+import { computeStats, formatText, formatJson, resolveStatsRoot } from "../lib/stats.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -20,23 +18,6 @@ function pkgVersion() {
   try {
     return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).version || "unknown";
   } catch { return "unknown"; }
-}
-
-function resolveRoot() {
-  // Precedence: explicit --root > vault env > journal env > checkpoint env > ~/.codex/memories
-  const fromFlag = process.env.STATS_ROOT;
-  if (fromFlag) return path.resolve(fromFlag);
-  for (const k of ["MEMORY_VAULT_DIR", "JOURNAL_DIR", "CHECKPOINT_DIR"]) {
-    const v = process.env[k];
-    if (v) {
-      // each server stores under <root>/<subdir>, so the root is the parent
-      const sub = k === "MEMORY_VAULT_DIR" ? "vault" : k === "JOURNAL_DIR" ? "journal" : "checkpoints";
-      const parent = path.dirname(v);
-      if (path.basename(parent) === sub) return parent;
-      return parent;
-    }
-  }
-  return path.join(os.homedir(), ".ai-shared-memory");
 }
 
 function parseArgs(argv) {
@@ -71,8 +52,9 @@ function printHelp() {
     "  stats --help | --version",
     "",
     "Options:",
-    "  --root <path>   Storage root (default: ~/.codex/memories or first env var of",
-    "                  MEMORY_VAULT_DIR / JOURNAL_DIR / CHECKPOINT_DIR)",
+    "  --root <path>   Overrides STATS_ROOT or the parent of the first configured",
+    "                  MEMORY_VAULT_DIR / JOURNAL_DIR / CHECKPOINT_DIR.",
+    "                  Default: ~/.ai-shared-memory",
     "  --json          Emit machine-readable JSON instead of human text",
     "  --top N         How many entries in top-project / recent-activity lists",
     "                  (default: 10)",
@@ -91,7 +73,7 @@ const opts = parseArgs(process.argv.slice(2));
 if (opts.version) { process.stdout.write(`${pkgVersion()}\n`); process.exit(0); }
 if (opts.help) { printHelp(); process.exit(0); }
 
-const root = opts.root || resolveRoot();
+const root = opts.root || resolveStatsRoot();
 const stats = computeStats({ root, topLimit: opts.top });
 
 if (opts.json) {
