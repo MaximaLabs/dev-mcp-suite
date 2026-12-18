@@ -1,0 +1,35 @@
+name: Storage summary
+
+on:
+  pull_request:
+    branches: [master, main]
+    paths:
+      - "tools/storage-summary/**"
+      - "lib/stats.js"
+      - ".github/workflows/storage-summary.yml"
+  push:
+    branches: [master, main]
+    paths:
+      - "tools/storage-summary/**"
+      - "lib/stats.js"
+      - ".github/workflows/storage-summary.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/storage-summary
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --offline --all-targets -- -D warnings
+      - run: cargo test --locked --offline
+      - run: cargo build --release --locked --offline
+      - run: node check.mjs

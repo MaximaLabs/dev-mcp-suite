@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Penyimpanan · Dev MCP Suite</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <strong class="brand"><span aria-hidden="true" class="mark"></span>Dev MCP Suite</strong>
+      <span class="local">Data lokal</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <div>
+        <h1>Penyimpanan</h1>
+        <p id="status" role="status">Memuat ringkasan…</p>
+      </div>
+      <button type="button" id="refresh" disabled>Perbarui</button>
+    </div>
+    <div id="summary" hidden>
+      <dl class="metrics">
+        <div class="notes"><dt>Catatan</dt><dd id="notes"></dd></div>
+        <div class="journal"><dt>Proyek berjurnal</dt><dd id="journalProjects"></dd></div>
+        <div class="checkpoints"><dt>Checkpoint</dt><dd id="checkpoints"></dd></div>
+      </dl>
+      <p class="empty" id="empty" hidden>Belum ada proyek di penyimpanan ini.</p>
+      <section id="coverage" aria-labelledby="coverage-title">
+        <div class="section-title">
+          <h2 id="coverage-title">Cakupan proyek</h2>
+          <span id="projectCount"></span>
+        </div>
+        <div class="row notes">
+          <label for="noteBar">Punya catatan</label>
+          <span id="noteCount"></span>
+          <progress id="noteBar" aria-describedby="noteCount"></progress>
+        </div>
+        <div class="row journal">
+          <label for="journalBar">Punya entri jurnal</label>
+          <span id="journalCount"></span>
+          <progress id="journalBar" aria-describedby="journalCount"></progress>
+        </div>
+        <div class="row checkpoints">
+          <label for="checkpointBar">Punya checkpoint</label>
+          <span id="checkpointCount"></span>
+          <progress id="checkpointBar" aria-describedby="checkpointCount"></progress>
+        </div>
+      </section>
+    </div>
+    <noscript>Aktifkan JavaScript untuk membaca ringkasan penyimpanan.</noscript>
+  </main>
+</body>
+</html>

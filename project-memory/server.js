@@ -34,7 +34,7 @@ import { deterministicEnabled } from "./env.js";
 import { ensureGraphState, resolveLink, loadNoteBody } from "./graph.js";
 import { loadGlobalNotes } from "./global-index.js";
 import { findDuplicateCandidates } from "./dedup.js";
-import { computeStats, formatText, formatJson } from "../lib/stats.js";
+import { computeStats, formatText, formatJson, resolveStatsRoot } from "../lib/stats.js";
 import { broadcastSwarmEvent, getSwarmTimeline } from "./swarm.js";
 import { runAutoIndexer } from "./auto-indexer.js";
 
@@ -120,6 +120,101 @@ function graphBoost(note, queryTokens) {
     }
   }
   return Math.min(0.15, score);
+}
+
+const SESSION_SIGNALS = [
+  ["decision", /\b(decided|decision|keputusan|chose|chosen|pilih|adopt(?:ed)?|selected)\b/i],
+  ["bugfix", /\b(root cause|bug|fix(?:ed)?|regression|crash|error|hotfix)\b/i],
+  ["architecture", /\b(architecture|arsitektur|design|desain|tradeoff|trade-off|strategy|strategi|pattern)\b/i],
+  ["migration", /\b(migration|migrasi|schema|database|refactor|rewrite)\b/i],
+  ["security", /\b(security|credential|secret|token rotation|auth|permission)\b/i],
+  ["performance", /\b(performance|latency|optimi[sz]e|cache|benchmark)\b/i],
+  ["blocker", /\b(blocker|blocked|constraint|risk|failure mode)\b/i],
+];
+
+function redactSessionText(text) {
+  return String(text || "")
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9_]{10,}|gho_[A-Za-z0-9_]{10,}|glpat-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{10,})\b/g, "[REDACTED]")
+    .replace(/\b(Bearer\s+)[A-Za-z0-9_\-.]{8,}/gi, "$1[REDACTED]")
+    .replace(/\b(api[_-]?key|token|password|secret|authorization)(\s*[:=]\s*["']?)[^\s"']{4,}/gi, "$1$2[REDACTED]");
+}
+
+function sessionFragmentsFromValue(value, role = null, depth = 0) {
+  if (depth > 6 || value == null) return [];
+  if (typeof value === "string") return [{ role: role || "transcript", text: value }];
+  if (Array.isArray(value)) return value.flatMap((item) => sessionFragmentsFromValue(item, role, depth + 1));
+  if (typeof value !== "object") return [];
+  const nextRole = value.role || value.type || value.source || role;
+  const parts = [];
+  for (const key of ["content", "text", "message", "body", "summary"]) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      parts.push(...sessionFragmentsFromValue(value[key], nextRole, depth + 1));
+    }
+  }
+  if (parts.length) return parts;
+  try {
+    return [{ role: nextRole || "log", text: JSON.stringify(value) }];
+  } catch {
+    return [];
+  }
+}
+
+function parseSessionFragments(sessionText) {
+  const trimmed = String(sessionText || "").trim();
+  if (!trimmed) return [];
+  try {
+    const parsed = JSON.parse(trimmed);
+    return sessionFragmentsFromValue(parsed).filter((f) => f.text.trim());
+  } catch {}
+  const fragments = [];
+  for (const line of trimmed.split(/\r?\n/)) {
+    const cleanLine = line.trim();
+    if (!cleanLine) continue;
+    try {
+      fragments.push(...sessionFragmentsFromValue(JSON.parse(cleanLine)));
+    } catch {
+      fragments.push({ role: "transcript", text: cleanLine });
+    }
+  }
+  return fragments.filter((f) => typeof f.text === "string" && f.text.trim());
+}
+
+function classifySessionSegment(segment) {
+  for (const [category, pattern] of SESSION_SIGNALS) {
+    if (pattern.test(segment)) return category;
+  }
+  return null;
+}
+
+function extractSessionFindings(sessionText) {
+  const fragments = parseSessionFragments(sessionText);
+  const findings = [];
+  const seen = new Set();
+  let segmentsScanned = 0;
+  for (const fragment of fragments) {
+    const role = String(fragment.role || "transcript").toLowerCase();
+    if (/^(system|tool|function)$/.test(role)) continue;
+    for (const rawSegment of fragment.text.split(/\n+/)) {
+      const clean = redactSessionText(rawSegment.replace(/\s+/g, " ").trim());
+      if (clean.length < 25) continue;
+      segmentsScanned += 1;
+      const category = classifySessionSegment(clean);
+      if (!category) continue;
+      const snippet = clean.length > 420 ? `${clean.slice(0, 417)}...` : clean;
+      const key = snippet.toLowerCase().slice(0, 160);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push({ category, role: fragment.role || "transcript", snippet });
+      if (findings.length >= 12) return { fragments, findings, segmentsScanned };
+    }
+  }
+  return { fragments, findings, segmentsScanned };
+}
+
+function findingTitle(category, snippet) {
+  const clean = snippet.replace(/[#*_`[\]]/g, " ").replace(/\s+/g, " ").trim();
+  const short = clean.length > 72 ? `${clean.slice(0, 69)}...` : clean;
+  return `Session ${category}: ${short}`.slice(0, MAX_TITLE);
 }
 
 class ProjectMemoryServer {
@@ -382,7 +477,7 @@ class ProjectMemoryServer {
           inputSchema: {
             type: "object",
             properties: {
-              root: { type: "string", description: "Storage root (default: ~/.codex/memories or first env var of MEMORY_VAULT_DIR / JOURNAL_DIR / CHECKPOINT_DIR)" },
+              root: { type: "string", description: "Overrides STATS_ROOT, the configured store parent, or ~/.ai-shared-memory" },
               top: { type: "number", description: "How many entries in top-project / recent-activity lists (default 10)", default: 10 },
               json: { type: "boolean", description: "Return machine-readable JSON instead of human text", default: false },
             },
@@ -483,6 +578,7 @@ class ProjectMemoryServer {
           case "memory_graph": return await this.graph(args || {});
           case "memory_broadcast": return await this.broadcast(args || {});
           case "memory_swarm_timeline": return await this.swarmTimeline(args || {});
+          case "memory_import_session": return await this.importSession(args || {});
           case "memory_auto_index": return await this.autoIndex(args || {});
           default: throw new Error(`Unknown tool: ${name}`);
         }
@@ -831,15 +927,7 @@ class ProjectMemoryServer {
   }
 
   async stats({ root: explicitRoot, top = 10, json = false } = {}) {
-    const root = explicitRoot
-      ? path.resolve(explicitRoot)
-      : (process.env.MEMORY_VAULT_DIR
-          ? path.dirname(process.env.MEMORY_VAULT_DIR)
-          : process.env.JOURNAL_DIR
-            ? path.dirname(process.env.JOURNAL_DIR)
-            : process.env.CHECKPOINT_DIR
-              ? path.dirname(process.env.CHECKPOINT_DIR)
-              : path.join(os.homedir(), ".ai-shared-memory"));
+    const root = explicitRoot ? path.resolve(explicitRoot) : resolveStatsRoot();
     const stats = computeStats({ root, topLimit: top });
     const text = json ? formatJson(stats) : formatText(stats);
     return { content: [{ type: "text", text }] };
@@ -890,6 +978,55 @@ class ProjectMemoryServer {
       }
     }
     return { content: [{ type: "text", text: lines.join("\n") }] };
+  }
+
+  async importSession({ title, sessionText, dir, tags } = {}) {
+    title = limit(title, "title", MAX_TITLE);
+    sessionText = limit(sessionText, "sessionText", 500_000);
+    const { fragments, findings, segmentsScanned } = extractSessionFindings(sessionText);
+    if (!fragments.length) throw new Error("sessionText did not contain any importable transcript text");
+    const inputTags = Array.isArray(tags) ? tags.map((tag) => String(tag).trim()).filter(Boolean) : [];
+    const baseTags = [...new Set(["session-import", ...inputTags])];
+    const overviewLines = [
+      `Imported at: ${nowIso()}`,
+      `Transcript fragments scanned: ${segmentsScanned}`,
+      `Findings extracted: ${findings.length}`,
+      "",
+      "## Extracted findings",
+      ...(findings.length
+        ? findings.map((finding) => `- **${finding.category}** (${finding.role}): ${finding.snippet}`)
+        : ["- none"]),
+      "",
+      "Credential-like values are redacted before persistence; raw transcript text is not copied wholesale.",
+    ];
+    await this.save({
+      title,
+      content: overviewLines.join("\n"),
+      dir,
+      tags: baseTags,
+      kind: "session-import",
+    });
+
+    let notesCreated = 1;
+    for (const finding of findings.slice(0, 5)) {
+      await this.save({
+        title: findingTitle(finding.category, finding.snippet),
+        content: [
+          `Category: ${finding.category}`,
+          `Role: ${finding.role}`,
+          `Source import: ${title}`,
+          "",
+          finding.snippet,
+        ].join("\n"),
+        dir,
+        tags: [...new Set([...baseTags, finding.category])],
+        kind: "session-finding",
+      });
+      notesCreated += 1;
+    }
+
+    const p = this.paths(dir);
+    return { content: [{ type: "text", text: `Imported session "${title}" → ${p.slug}: ${notesCreated} memory notes created; ${findings.length} findings extracted from ${segmentsScanned} transcript fragments. Secret-like values were redacted before saving.` }] };
   }
 
   async autoIndex({ dir, dryRun = false, scanSessions = true, sessionDir = null } = {}) {
