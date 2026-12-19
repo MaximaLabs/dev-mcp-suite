@@ -1,0 +1,8 @@
+{
+  "name": "centurion-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "description": "Minimal MCP wrapper around centurion-cli for MaximaLabs fleet control over HTTPS :443"
+}
