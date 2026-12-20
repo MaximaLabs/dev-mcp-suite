@@ -13,6 +13,7 @@ test("centurion MCP wrapper exposes expected tool definitions", () => {
     "centurion_agent_output",
     "centurion_agent_input",
     "centurion_agent_kill",
+    "centurion_workspaces",
   ]);
   assert.deepEqual(TOOLS.find((t) => t.name === "centurion_exec").args({ node_id: "n1", cmd: "uptime" }), [
     "exec",
@@ -24,5 +25,10 @@ test("centurion MCP wrapper exposes expected tool definitions", () => {
     "input",
     "s1",
     "hi",
+  ]);
+  assert.deepEqual(TOOLS.find((t) => t.name === "centurion_workspaces").args({ node_id: "n1" }), [
+    "workspaces",
+    "list",
+    "n1",
   ]);
 });

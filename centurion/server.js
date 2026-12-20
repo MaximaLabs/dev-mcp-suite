@@ -22,4 +22,5 @@ export const TOOLS = [
   { name: "centurion_agent_output", description: "Read output from remote agent session", args: (p) => ["agent", "output", p.session_id] },
   { name: "centurion_agent_input", description: "Send input to remote agent session", args: (p) => ["agent", "input", p.session_id, p.data] },
   { name: "centurion_agent_kill", description: "Kill remote agent session", args: (p) => ["agent", "kill", p.session_id] },
+  { name: "centurion_workspaces", description: "List bound workspaces (optional node_id)", args: (p = {}) => (p.node_id ? ["workspaces", "list", p.node_id] : ["workspaces", "list"]) },
 ];
