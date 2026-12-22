@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — anti-re-read index (context-pack)
+## 3.7.0 - 2026-12-22 — Remove Armada Fleet MCP
+
+### Removed
+- Removed the optional `armada` MCP server (`armada/`, `bin/armada-mcp.mjs`,
+  `armada-mcp` bin entry, CI/publish loop entries, and README references)
+  so Dev MCP Suite stays focused on the 4 core local-first servers and
+  does not overlap with Centurion.
 
 ### Added
 - `pack_index` / `pack_brief` / `pack_enforce` / `pack_benchmark`:
