@@ -59,6 +59,30 @@ function projectPathsForTest(dir) {
 }
 
 describe("project-memory", () => {
+  it("links notes that share tags or task prefixes while leaving legacy notes compatible", async () => {
+    const mod = await import("./graph.js");
+    const index = { notes: {
+      a: { id: "a", title: "[BE][demo][42] Start", tags: ["shared"], file: "a.md" },
+      b: { id: "b", title: "Follow-up", tags: ["shared"], file: "b.md" },
+      c: { id: "c", title: "[BE][demo][42] Finish", tags: [], file: "c.md" },
+      legacy: { id: "legacy", title: "Old note", file: "legacy.md" },
+    } };
+    const result = await mod.ensureGraphState({ index, projectDir: "/tmp", noteLoader: async () => "plain body" });
+    assert(result.changed);
+    assert(result.index.notes.a.links.some((link) => link.ref === "b"));
+    assert(result.index.notes.a.links.some((link) => link.ref === "c"));
+    assertEqual((result.index.notes.legacy.links || []).length, 0);
+  });
+
+  it("keeps task prefix guard disabled by default and validates when enabled", async () => {
+    const mod = await import("./graph.js");
+    assertEqual(mod.validateTaskPrefix("Solo dev note", {}), undefined);
+    let error = "";
+    try { mod.validateTaskPrefix("Solo dev note", { DEV_MCP_REQUIRE_PREFIX: "1" }); } catch (e) { error = e.message; }
+    assertIncludes(error, "[KODE][project][task-id]");
+    assertEqual(mod.validateTaskPrefix("[BE][demo][42] Start", { DEV_MCP_REQUIRE_PREFIX: "1" }), undefined);
+  });
+
   it("parses wiki links from note bodies", async () => {
     const mod = await import("./graph.js");
     const links = mod.extractWikiLinks("See [[abc123]] and [[proj:Design Note]] and [[JWT Flow]]");

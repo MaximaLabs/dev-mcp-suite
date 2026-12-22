@@ -1,6 +1,8 @@
-import { McpClient, describe, it, assert, assertIncludes, run, tmpDir, rmrf } from "../_testkit/harness.mjs";
+import { McpClient, describe, it, assert, assertEqual, assertIncludes, run, tmpDir, rmrf } from "../_testkit/harness.mjs";
 import path from "path";
 import { fileURLToPath } from "url";
+
+import { extractTaskPrefix, findStaleTasks, validateTaskPrefix } from "./task-audit.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(__dirname, "server.js");
@@ -75,6 +77,31 @@ describe("devjournal", () => {
     assert(JSON.stringify(d).includes("supersecretvalue") === false, "diagnostics must not contain raw key");
     assert(d.issues.some((i) => i.prefix === "MCP_PROVIDER_CHAIN2"), "incomplete slot should be reported");
     process.env = old;
+  });
+
+  it("lists the stale-task tool", async () => {
+    const tools = await client.listTools();
+    assert(tools.includes("journal_stale_tasks"));
+  });
+
+  it("detects stale START entries by exact prefix only", () => {
+    const stale = findStaleTasks([
+      { type: "start", title: "[BE][demo][one] First", ts: "1" },
+      { type: "done", title: "[BE][demo][two] Different task", ts: "2" },
+      { type: "start", title: "[BE][demo][two] Second", ts: "3" },
+      { type: "blocked", title: "[BE][demo][two] Closed", ts: "4" },
+    ]);
+    assertEqual(stale.length, 1);
+    assertEqual(stale[0].prefix, "[BE][demo][one]");
+    assertEqual(extractTaskPrefix("legacy title"), null);
+  });
+
+  it("guards prefixes only when opted in", () => {
+    validateTaskPrefix("Solo title", {});
+    let error = "";
+    try { validateTaskPrefix("Solo title", { DEV_MCP_REQUIRE_PREFIX: "1" }); } catch (e) { error = e.message; }
+    assertIncludes(error, "[KODE][project][task-id]");
+    validateTaskPrefix("[BE][demo][one] Task", { DEV_MCP_REQUIRE_PREFIX: "true" });
   });
 
   it("lists expected tools", async () => {

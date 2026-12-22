@@ -34,6 +34,7 @@ import crypto from "crypto";
 import { rerank, rerankConfig } from "./rerank.js";
 import { deterministicEnabled } from "./env.js";
 import { compressJournalEntries } from "./compress.js";
+import { findStaleTasks, validateTaskPrefix } from "./task-audit.js";
 
 const ROOT =
   process.env.JOURNAL_DIR ||
@@ -105,7 +106,7 @@ class DevJournalServer {
             properties: {
               title: { type: "string", description: "Short summary" },
               body: { type: "string", description: "Details (Markdown ok)" },
-              type: { type: "string", description: "note | decision | blocker | done | idea", default: "note" },
+              type: { type: "string", description: "note | decision | start | done | blocked | blocker | idea", default: "note" },
               ts: { type: "string", description: "Optional ISO timestamp to backdate the entry" },
               dir: { type: "string", description: "Project directory (defaults to CWD)" },
             },
@@ -162,6 +163,11 @@ class DevJournalServer {
             },
             required: ["query"],
           },
+        },
+        {
+          name: "journal_stale_tasks",
+          description: "List START entries with a task prefix that have no later DONE or BLOCKED entry for the same project/task-id (append order). Status can be type or the first word after the prefix.",
+          inputSchema: { type: "object", properties: { dir: { type: "string", description: "Project directory (defaults to CWD)" } } },
         },
         {
           name: "journal_clear_handoff",
@@ -228,6 +234,12 @@ class DevJournalServer {
           case "journal_resume": return await this.resume(args || {});
           case "journal_timeline": return await this.timeline(args || {});
           case "journal_search": return await this.search(args || {});
+          case "journal_stale_tasks": {
+            const p = this.paths(args?.dir);
+            const stale = findStaleTasks(await this.readEntries(p, Infinity));
+            const text = stale.length ? stale.map((item) => `${item.title} (${item.ts})`).join("\n") : "No stale prefixed START tasks.";
+            return { content: [{ type: "text", text }] };
+          }
           case "journal_clear_handoff": return await this.clearHandoff(args || {});
           case "journal_daily": return await this.daily(args || {});
           case "initialize_agent_session": return await this.initializeAgent(args || {});
@@ -243,6 +255,7 @@ class DevJournalServer {
 
   async log({ title, body, type = "note", dir, ts: tsArg }) {
     title = clip(title, "title", 500);
+    validateTaskPrefix(title);
     body = clip(body, "body", MAX_TEXT, false);
     const p = this.paths(dir);
     const ts = (tsArg && /^\d{4}-\d{2}-\d{2}/.test(String(tsArg))) ? String(tsArg) : nowIso();
