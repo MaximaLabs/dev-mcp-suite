@@ -31,8 +31,7 @@ Usage:
   dev-mcp-suite --version  Print version
   dev-mcp-suite --help     This help
 
-The wizard installs: project-memory, devjournal, checkpoint, context-pack.
-The optional armada server is configured manually — see README.md.`);
+The wizard installs: project-memory, devjournal, checkpoint, context-pack.`);
   process.exit(0);
 }
 
@@ -55,7 +54,6 @@ async function main() {
 
   console.log("\n🚀 All detected AI tools have been successfully configured with @maximalabs/dev-mcp-suite!");
   console.log("Restart your AI coding client to start using the 4 MCP servers.");
-  console.log("(Optional 5th: armada — manual setup, see the Armada section in README.md)");
 }
 
 main().catch(console.error);
