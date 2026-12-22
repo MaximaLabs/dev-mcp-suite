@@ -55,6 +55,10 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --help
 
 ---
 
+### Solo-dev task workflow (local v3.8 features)
+
+See [`docs/task-workflow.md`](docs/task-workflow.md) for automatic note links, the opt-in title prefix guard, `journal_stale_tasks`, and offline tests.
+
 ### The four servers
 
 | Server | What it does | Key Tools |

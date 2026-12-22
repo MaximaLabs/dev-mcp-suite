@@ -31,7 +31,7 @@ import { fileURLToPath } from "url";
 import { embed, embedOne, cosine, embeddingConfig } from "./embedding.js";
 import { rerank, rerankConfig } from "./rerank.js";
 import { deterministicEnabled } from "./env.js";
-import { ensureGraphState, resolveLink, loadNoteBody } from "./graph.js";
+import { ensureGraphState, resolveLink, loadNoteBody, validateTaskPrefix } from "./graph.js";
 import { loadGlobalNotes } from "./global-index.js";
 import { findDuplicateCandidates } from "./dedup.js";
 import { computeStats, formatText, formatJson, resolveStatsRoot } from "../lib/stats.js";
@@ -626,6 +626,7 @@ class ProjectMemoryServer {
 
   async save({ title, content, dir, tags, kind = "note", aliases, created: createdArg }) {
     title = limit(title, "title", MAX_TITLE);
+    validateTaskPrefix(title);
     content = limit(content, "content", MAX_CONTENT);
     const tagList = Array.isArray(tags) ? tags.map((t) => String(t).trim()).filter(Boolean) : [];
     const aliasList = Array.isArray(aliases) ? aliases.map((t) => String(t).trim()).filter(Boolean) : [];

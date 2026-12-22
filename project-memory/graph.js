@@ -1,6 +1,9 @@
 import fs from "fs/promises";
 import path from "path";
 import { parseFrontmatter } from "./server.js";
+import { taskKey } from "../lib/task-prefix.js";
+
+export { validateTaskPrefix } from "../lib/task-prefix.js";
 
 export function extractWikiLinks(body) {
   const out = [];
@@ -28,7 +31,11 @@ export async function ensureGraphState({ vaultRoot, projectDir, slug, index, not
   void slug;
   let changed = false;
   const backlinks = new Map();
-  for (const note of Object.values(index.notes || {})) {
+  const notes = Object.values(index.notes || {});
+  const bodyLinks = new Map();
+  const tags = new Map(notes.map((note) => [note.id, new Set((note.tags || []).map((tag) => String(tag).trim().toLowerCase()).filter(Boolean))]));
+  const tasks = new Map(notes.map((note) => [note.id, taskKey(note.title)]));
+  for (const note of notes) {
     const body = await noteLoader(projectDir, note.file);
     const links = extractWikiLinks(body).map((link) => ({
       raw: link.raw,
@@ -36,6 +43,24 @@ export async function ensureGraphState({ vaultRoot, projectDir, slug, index, not
       project: link.project,
       kind: link.kind,
     }));
+    bodyLinks.set(note.id, links);
+  }
+  for (let i = 0; i < notes.length; i++) {
+    const left = notes[i];
+    for (let j = i + 1; j < notes.length; j++) {
+      const right = notes[j];
+      const sharedTag = [...tags.get(left.id)].some((tag) => tags.get(right.id).has(tag));
+      if (!sharedTag && (!tasks.get(left.id) || tasks.get(left.id) !== tasks.get(right.id))) continue;
+      for (const [source, target] of [[left, right], [right, left]]) {
+        const links = bodyLinks.get(source.id);
+        if (!links.some((link) => !link.project && ((link.kind === "id" && link.ref === target.id) || (link.kind === "title" && link.ref === target.title)))) {
+          links.push({ raw: `[[${target.id}]]`, ref: target.id, project: null, kind: "id" });
+        }
+      }
+    }
+  }
+  for (const note of notes) {
+    const links = bodyLinks.get(note.id);
     const next = JSON.stringify(links);
     const prev = JSON.stringify(note.links || []);
     if (next !== prev) {
