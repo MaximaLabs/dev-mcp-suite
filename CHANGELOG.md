@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.9.0 - 2026-12-23 — MCP + Skills Bundle
+
+### Added
+- Bundled `skills/dev-mcp-suite/SKILL.md` directly inside the npm package (`files: ["skills/**/*.md"]`).
+- Added `--install-skill`, `--skill-dir DIR`, and `--force` flags to `bin/init.mjs` (idempotent).
+- Added a 2s timeout, offline-safe npmjs latest-version notice (opt-out via `DEV_MCP_NO_UPDATE_CHECK=1`).
+- Added `tests/init-skill.test.mjs`.
+
 ## 3.7.0 - 2026-12-22 — Remove Armada Fleet MCP
 
 ### Removed
