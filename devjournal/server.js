@@ -42,11 +42,10 @@ const ROOT =
 
 const MAX_TEXT = 20_000;
 
+import { canonicalProjectSlug } from "../lib/project-id.js";
+
 function slug(dir) {
-  const resolved = path.resolve(dir || process.cwd());
-  const base = path.basename(resolved) || "root";
-  const hash = crypto.createHash("sha1").update(resolved).digest("hex").slice(0, 8);
-  return `${base.replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 40)}-${hash}`;
+  return canonicalProjectSlug(dir);
 }
 function nowIso() { return new Date().toISOString(); }
 function clip(v, name, max, req = true) {
