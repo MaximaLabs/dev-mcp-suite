@@ -62,6 +62,7 @@
     "backfill-sessions-v2.mjs",
     "run-tests.mjs",
     "docs/**/*.md",
+    "skills/**/*.md",
     "CODEX_DEV_MCP_GUIDE.md",
     "CHANGELOG.md",
     "README.md",
