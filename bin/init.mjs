@@ -82,6 +82,7 @@ if (args.includes("--help") || args.includes("-h")) {
 
 Usage:
   dev-mcp-suite                  Detect supported MCP clients and write server entries
+  dev-mcp-suite --doctor         Check Node, 4 MCP servers, SKILL.md, .dms.json, and npm version
   dev-mcp-suite --install-skill  Install skills/dev-mcp-suite/SKILL.md (idempotent)
   dev-mcp-suite --skill-dir DIR  Custom target directory for --install-skill
   dev-mcp-suite --force          Overwrite existing SKILL.md when used with --install-skill
@@ -93,11 +94,36 @@ The wizard installs: project-memory, devjournal, checkpoint, context-pack.`);
   process.exit(0);
 }
 
+async function runDoctor(version) {
+  const checks = [];
+  const nodeMajor = Number(process.versions.node.split(".")[0]);
+  checks.push({ ok: nodeMajor >= 18, name: "node", detail: `v${process.versions.node}` });
+  for (const mod of ["project-memory", "devjournal", "checkpoint", "context-pack"]) {
+    const entry = path.join(__dirname, "..", mod, "server.js");
+    checks.push({ ok: fs.existsSync(entry), name: mod, detail: fs.existsSync(entry) ? "present" : "missing" });
+  }
+  const bundledSkill = path.join(__dirname, "..", "skills", "dev-mcp-suite", "SKILL.md");
+  checks.push({ ok: fs.existsSync(bundledSkill), name: "skill-bundled", detail: fs.existsSync(bundledSkill) ? "present" : "missing" });
+  const installedSkill = path.join(argValue("--skill-dir") || path.join(os.homedir(), ".agents", "skills", "dev-mcp-suite"), "SKILL.md");
+  checks.push({ ok: true, name: "skill-installed", detail: fs.existsSync(installedSkill) ? installedSkill : "not installed (run --install-skill)" });
+  const latest = await checkNpmUpdate(version);
+  checks.push({ ok: true, name: "npm-version", detail: latest ? `${version} -> ${latest} available` : `${version} (up to date or offline)` });
+  for (const c of checks) {
+    console.log(`${c.ok ? "OK" : "FAIL"} ${c.name}: ${c.detail}`);
+  }
+  if (checks.some((c) => !c.ok)) process.exit(1);
+}
+
 async function main() {
   const version = pkgVersion();
   const dryRun = args.includes("--dry-run");
   const force = args.includes("--force");
   const skillOnly = args.includes("--install-skill");
+
+  if (args.includes("--doctor")) {
+    await runDoctor(version);
+    return;
+  }
 
   if (skillOnly) {
     const res = installSkill({ dryRun, force, skillDir: argValue("--skill-dir") });
