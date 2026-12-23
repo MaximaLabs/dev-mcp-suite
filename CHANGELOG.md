@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.0 - 2026-12-23 — Canonical Identity, Doctor CLI & Auto-Linked Graph
+
+### Added
+- **P0 — Canonical Project ID (`lib/project-id.js`):** resolves `.dms.json` `projectId` up to 12 ancestor directories in `project-memory` and `devjournal` with exact legacy basename-hash fallback.
+- **P1 — Health Check (`bin/init.mjs --doctor`):** checks Node `>=18`, all 4 core MCP servers, bundled/installed `SKILL.md`, and offline-safe npmjs version status.
+- **P2 — Automatic `memory_graph` linking (`project-memory/server.js`):** infers deduplicated `auto-task` edges (`[AGENT][project][task-id]` prefix) and `auto-tag` edges without manual `[[wiki-links]]`.
+- Unit tests: `tests/project-id.test.mjs`, `tests/graph-autolink.test.mjs`.
+
 ## 3.9.0 - 2026-12-23 — MCP + Skills Bundle
 
 ### Added
