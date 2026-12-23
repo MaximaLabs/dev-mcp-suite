@@ -51,12 +51,10 @@ const STOPWORDS = new Set([
   "not", "no", "do", "did", "does", "can", "will", "so", "my", "our", "your",
 ]);
 
+import { canonicalProjectSlug } from "../lib/project-id.js";
+
 export function projectSlug(dir) {
-  const resolved = path.resolve(dir || process.cwd());
-  const base = path.basename(resolved) || "root";
-  const hash = crypto.createHash("sha1").update(resolved).digest("hex").slice(0, 8);
-  const safeBase = base.replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 40);
-  return `${safeBase}-${hash}`;
+  return canonicalProjectSlug(dir);
 }
 
 function tokenize(text) {
