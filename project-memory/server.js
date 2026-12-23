@@ -333,15 +333,46 @@ class ProjectMemoryServer {
     }
   }
 
-  // Export the note graph (nodes + directed edges) for external graph views.
+  // Export the note graph (nodes + directed/inferred edges) for external graph views.
   buildGraph(index) {
-    const nodes = Object.values(index.notes || {}).map((n) => ({
+    const notesList = Object.values(index.notes || {});
+    const nodes = notesList.map((n) => ({
       id: n.id, title: n.title, kind: n.kind || "note", tags: n.tags || [],
     }));
     const edges = [];
-    for (const n of Object.values(index.notes || {})) {
+    const seen = new Set();
+    for (const n of notesList) {
       for (const link of n.links || []) {
         edges.push({ from: n.id, raw: link.raw, ref: link.ref, kind: link.kind });
+        if (link.ref) seen.add(`${n.id}->${link.ref}`);
+      }
+    }
+    // Auto-link notes sharing a [PREFIX][project][task-id] prefix or tag (zero manual wiki-links required).
+    const prefixRe = /^(\[[A-Za-z0-9_-]+\]\[[A-Za-z0-9_.-]+\]\[[A-Za-z0-9_.-]+\])/;
+    const byKey = new Map();
+    const addKey = (key, id) => {
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key).push(id);
+    };
+    for (const n of notesList) {
+      const m = prefixRe.exec(String(n.title || "").trim());
+      if (m) addKey(`task:${m[1].toLowerCase()}`, n.id);
+      for (const t of n.tags || []) {
+        const tag = String(t).trim().toLowerCase();
+        if (tag && tag !== "note") addKey(`tag:${tag}`, n.id);
+      }
+    }
+    for (const [key, ids] of byKey.entries()) {
+      if (ids.length < 2) continue;
+      const kind = key.startsWith("task:") ? "auto-task" : "auto-tag";
+      const ref = key.slice(key.indexOf(":") + 1);
+      for (let i = 0; i < ids.length; i++) {
+        for (let j = i + 1; j < ids.length; j++) {
+          const edgeKey = `${ids[i]}<->${ids[j]}:${kind}:${ref}`;
+          if (seen.has(edgeKey) || seen.has(`${ids[i]}->${ids[j]}`)) continue;
+          seen.add(edgeKey);
+          edges.push({ from: ids[i], to: ids[j], ref, kind });
+        }
       }
     }
     return { nodes, edges };
