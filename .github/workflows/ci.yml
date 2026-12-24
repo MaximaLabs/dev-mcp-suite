@@ -24,8 +24,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: Install deps for each server
+      - name: Install deps for root and each server
         run: |
+          npm install --no-audit --no-fund
           for s in project-memory checkpoint context-pack devjournal; do
             (cd "$s" && npm install --no-audit --no-fund)
           done

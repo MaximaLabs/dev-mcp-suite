@@ -144,11 +144,24 @@ async function main() {
     console.log("ℹ️ No supported AI client directories detected (~/.codex, ~/.claude, ~/.cursor, etc.).");
     console.log("See README.md for manual configuration instructions.");
   } else {
+    let okCount = 0;
+    let failCount = 0;
     for (const r of results) {
-      console.log(`✅ [${r.status}] Configured ${r.name} -> ${r.path}`);
+      if (r.status === "ERROR") {
+        failCount++;
+        console.error(`❌ [ERROR] Failed ${r.name} -> ${r.path}: ${r.error || "Unknown error"}`);
+      } else {
+        okCount++;
+        console.log(`✅ [${r.status}] Configured ${r.name} -> ${r.path}`);
+      }
     }
-    console.log("\n🚀 All detected AI tools have been successfully configured with @maximalabs/dev-mcp-suite!");
-    console.log("Restart your AI coding client to start using the 4 MCP servers.");
+    if (failCount > 0) {
+      console.error(`\n⚠️ Configured ${okCount} client(s), ${failCount} failed.`);
+      process.exitCode = 1;
+    } else {
+      console.log(`\n🚀 All ${okCount} detected AI tool(s) have been successfully configured with @maximalabs/dev-mcp-suite!`);
+      console.log("Restart your AI coding client to start using the 4 MCP servers.");
+    }
   }
 
   const latest = await checkNpmUpdate(version);

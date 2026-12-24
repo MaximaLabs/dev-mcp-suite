@@ -222,20 +222,76 @@ describe("init-wizard helper", () => {
     });
   });
 
-  it("runInitWizard continues configuring other clients when one client has invalid config", async () => {
+  it("runInitWizard continues configuring other clients and exits non-zero without leaking content", async () => {
     await withTempHome(async (home) => {
       const hermesDir = path.join(home, ".hermes");
       const cursorDir = path.join(home, ".cursor");
       await fs.mkdir(hermesDir, { recursive: true });
       await fs.mkdir(cursorDir, { recursive: true });
-      await fs.writeFile(path.join(hermesDir, "config.yaml"), 'model: "unclosed\n', "utf8");
+      await fs.writeFile(path.join(hermesDir, "config.yaml"), 'api_key: "sk-fake-secret-do-not-leak\n', "utf8");
 
-      const { stdout } = await execFileAsync("node", [INIT_BIN], {
-        env: { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1" },
-      });
-      assert(stdout.includes("ERROR") || stdout.includes("Hermes"), "reports failing client visibly");
+      let exitCode = 0;
+      let stdout = "";
+      let stderr = "";
+      try {
+        const res = await execFileAsync("node", [INIT_BIN], {
+          env: { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1" },
+        });
+        stdout = res.stdout;
+        stderr = res.stderr;
+      } catch (e) {
+        exitCode = e.code;
+        stdout = e.stdout || "";
+        stderr = e.stderr || "";
+      }
+      assert(exitCode !== 0, "exits non-zero when a client fails");
+      assert(!stdout.includes("successfully configured"), "does not claim all clients succeeded");
+      assert(stderr.includes("ERROR") && stderr.includes("Hermes Agent"), "reports failed client on stderr");
+      assert(!stderr.includes("sk-fake-secret-do-not-leak") && !stdout.includes("sk-fake-secret-do-not-leak"), "does not leak config content");
       const cursorCfg = JSON.parse(await fs.readFile(path.join(cursorDir, "mcp.json"), "utf8"));
       assert(cursorCfg.mcpServers?.["project-memory"]?.command === "npx", "still configures Cursor client");
+    });
+  });
+
+  it("configureYamlClient preserves unrelated lines byte-for-byte", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const longVal = "a".repeat(120);
+      const initial = [
+        "ver: 010",
+        `note: ${longVal}`,
+        "mcp_servers:",
+        "  time:",
+        "    command: uvx",
+        "model: keep-me",
+        "",
+      ].join("\n");
+      await fs.writeFile(cfg, initial, "utf8");
+
+      await configureYamlClient(cfg);
+      const updated = await fs.readFile(cfg, "utf8");
+      assert(updated.includes("ver: 010"), "keeps leading-zero scalar byte-for-byte");
+      assert(updated.includes(`note: ${longVal}`), "does not fold long line");
+      assertSuiteServers(parse(updated));
+    });
+  });
+
+  it("configureYamlClient preserves symlink target instead of replacing symlink", async () => {
+    await withTempHome(async (home) => {
+      const hermesDir = path.join(home, ".hermes");
+      await fs.mkdir(hermesDir, { recursive: true });
+      const target = path.join(home, "real-config.yaml");
+      const link = path.join(hermesDir, "config.yaml");
+      await fs.writeFile(target, "model: linked\n", "utf8");
+      await fs.symlink(target, link);
+
+      await configureYamlClient(link);
+      const st = await fs.lstat(link);
+      assert(st.isSymbolicLink(), "config.yaml remains a symlink");
+      const parsed = parse(await fs.readFile(target, "utf8"));
+      assert(parsed.model === "linked", "target keeps existing setting");
+      assertSuiteServers(parsed);
     });
   });
 
