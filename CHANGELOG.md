@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.0.1 - 2026-12-25 — Safe Hermes Setup
+
+### Fixed
+- `bin/init.mjs` writes Hermes MCP servers to `~/.hermes/config.yaml`, the file Hermes reads, and keeps the existing content and symlinks of that file (#34).
+- Installer errors are reported on the command line instead of being hidden.
+
 ## 4.0.0 - 2026-12-23 — Canonical Identity, Doctor CLI & Auto-Linked Graph
 
 ### Added
