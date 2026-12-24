@@ -1,5 +1,40 @@
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import { fileURLToPath } from "url";
+import { parse } from "yaml";
 import { describe, it, assert, run } from "../_testkit/harness.mjs";
-import { detectClients, runInitWizard } from "../lib/init-wizard.js";
+import { CLIENT_CONFIGS, configureYamlClient, detectClients, runInitWizard, PINNED_PACKAGE } from "../lib/init-wizard.js";
+
+const execFileAsync = promisify(execFile);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const INIT_BIN = path.join(__dirname, "..", "bin", "init.mjs");
+const SUITE_SERVERS = ["project-memory", "devjournal", "checkpoint", "context-pack"];
+
+async function withTempHome(fn) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dms-hermes-test-"));
+  try {
+    return await fn(dir);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
+function assertSuiteServers(parsed) {
+  assert(parsed && typeof parsed === "object", "parsed YAML is an object");
+  assert(parsed.mcp_servers && typeof parsed.mcp_servers === "object", "mcp_servers is a mapping");
+  for (const s of SUITE_SERVERS) {
+    const entry = parsed.mcp_servers[s];
+    assert(entry && typeof entry === "object", `mcp_servers.${s} exists as direct child`);
+    assert(entry.command === "npx", `mcp_servers.${s}.command is npx`);
+    assert(
+      Array.isArray(entry.args) && entry.args.includes(PINNED_PACKAGE) && entry.args.includes(`${s}-mcp`),
+      `mcp_servers.${s}.args uses pinned package`
+    );
+  }
+}
 
 describe("init-wizard helper", () => {
   it("detectClients runs without throwing", async () => {
@@ -7,10 +42,281 @@ describe("init-wizard helper", () => {
     assert(Array.isArray(clients), "returns array of clients");
   });
 
+  it("CLIENT_CONFIGS targets ~/.hermes/config.yaml for Hermes Agent", () => {
+    const hermes = CLIENT_CONFIGS.find((c) => c.name === "Hermes Agent");
+    assert(hermes, "Hermes Agent entry exists");
+    assert(hermes.type === "yaml", "Hermes Agent uses yaml type");
+    assert(hermes.path.endsWith(path.join(".hermes", "config.yaml")), "Hermes path ends with .hermes/config.yaml");
+  });
+
   it("runInitWizard --dry-run previews client setup", async () => {
     const res = await runInitWizard({ dryRun: true });
     assert(typeof res.detectedCount === "number", "returns detectedCount");
     assert(Array.isArray(res.results), "returns results array");
+  });
+
+  it("configureYamlClient creates config.yaml when missing", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await configureYamlClient(cfg);
+      const parsed = parse(await fs.readFile(cfg, "utf8"));
+      assertSuiteServers(parsed);
+      const files = await fs.readdir(path.dirname(cfg));
+      assert(files.filter((f) => f.includes(".bak-")).length === 0, "no backup when file did not exist");
+    });
+  });
+
+  it("configureYamlClient preserves existing settings, comments, and other MCP servers", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const initial = [
+        "# Hermes main configuration",
+        "model: claude-sonnet-4",
+        "provider: openrouter",
+        "api_key: placeholder-not-a-secret",
+        "",
+        "mcp_servers:",
+        "  # Existing custom server",
+        "  time:",
+        '    command: "uvx"',
+        '    args: ["mcp-server-time"]',
+        "",
+      ].join("\n");
+      await fs.writeFile(cfg, initial, "utf8");
+
+      await configureYamlClient(cfg);
+      const updated = await fs.readFile(cfg, "utf8");
+      const parsed = parse(updated);
+      assert(updated.includes("# Hermes main configuration"), "keeps top comment");
+      assert(updated.includes("# Existing custom server"), "keeps server comment");
+      assert(parsed.model === "claude-sonnet-4", "keeps model");
+      assert(parsed.provider === "openrouter", "keeps provider");
+      assert(parsed.api_key === "placeholder-not-a-secret", "keeps api_key");
+      assert(parsed.mcp_servers.time?.command === "uvx", "keeps existing time server");
+      assertSuiteServers(parsed);
+
+      const files = await fs.readdir(path.dirname(cfg));
+      assert(files.filter((f) => f.includes(".bak-")).length === 1, "creates one backup");
+    });
+  });
+
+  it("configureYamlClient handles 4-space indented mcp_servers without breaking YAML", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const initial = "mcp_servers:\n    time:\n        command: uvx\nmodel: x\n";
+      await fs.writeFile(cfg, initial, "utf8");
+
+      await configureYamlClient(cfg);
+      const parsed = parse(await fs.readFile(cfg, "utf8"));
+      assert(parsed.model === "x", "keeps model");
+      assert(parsed.mcp_servers.time?.command === "uvx", "keeps time server");
+      assertSuiteServers(parsed);
+    });
+  });
+
+  it("configureYamlClient handles column-0 list items (PyYAML default style)", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const initial = "toolsets:\n- hermes-cli\nmodel: x\n";
+      await fs.writeFile(cfg, initial, "utf8");
+
+      await configureYamlClient(cfg);
+      const parsed = parse(await fs.readFile(cfg, "utf8"));
+      assert(Array.isArray(parsed.toolsets) && parsed.toolsets[0] === "hermes-cli", "keeps toolsets list");
+      assert(parsed.model === "x", "keeps model");
+      assertSuiteServers(parsed);
+    });
+  });
+
+  it("configureYamlClient handles odd quotes in block scalars and multiline double-quoted strings", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const initial = [
+        "prompt: |",
+        '  layar 5" saja',
+        'greeting: "halo',
+        '  dunia"',
+        "",
+      ].join("\n");
+      await fs.writeFile(cfg, initial, "utf8");
+
+      await configureYamlClient(cfg);
+      const parsed = parse(await fs.readFile(cfg, "utf8"));
+      assert(parsed.prompt.includes('5"'), "keeps block scalar with odd quote");
+      assert(parsed.greeting === "halo dunia", "keeps multiline double-quoted string");
+      assertSuiteServers(parsed);
+    });
+  });
+
+  it("configureYamlClient checks only direct children of mcp_servers (nested checkpoint does not shadow)", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const initial = [
+        "mcp_servers:",
+        "  other:",
+        "    command: other-mcp",
+        "    env:",
+        "      checkpoint: enabled",
+        "",
+      ].join("\n");
+      await fs.writeFile(cfg, initial, "utf8");
+
+      await configureYamlClient(cfg);
+      const parsed = parse(await fs.readFile(cfg, "utf8"));
+      assert(parsed.mcp_servers.other?.env?.checkpoint === "enabled", "keeps nested checkpoint env");
+      assertSuiteServers(parsed);
+    });
+  });
+
+  it("configureYamlClient preserves CRLF line endings", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      await fs.writeFile(cfg, "model: x\r\nprovider: openrouter\r\n", "utf8");
+
+      await configureYamlClient(cfg);
+      const raw = await fs.readFile(cfg, "utf8");
+      assert(raw.includes("\r\n"), "preserves CRLF");
+      const parsed = parse(raw);
+      assert(parsed.model === "x", "keeps model");
+      assertSuiteServers(parsed);
+    });
+  });
+
+  it("configureYamlClient is idempotent when run twice", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await configureYamlClient(cfg);
+      const first = await fs.readFile(cfg, "utf8");
+      await configureYamlClient(cfg);
+      const second = await fs.readFile(cfg, "utf8");
+      assert(first === second, "second run produces identical content");
+      const files = await fs.readdir(path.dirname(cfg));
+      assert(files.filter((f) => f.includes(".bak-")).length === 0, "no backup when nothing changed");
+    });
+  });
+
+  it("configureYamlClient refuses invalid YAML without modifying file or backing up", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const broken = "model: \"unclosed quote\nprovider: openrouter\n";
+      await fs.writeFile(cfg, broken, "utf8");
+
+      let threw = false;
+      try {
+        await configureYamlClient(cfg);
+      } catch (e) {
+        threw = /invalid YAML/i.test(e.message);
+      }
+      assert(threw, "throws invalid YAML error");
+      const after = await fs.readFile(cfg, "utf8");
+      assert(after === broken, "leaves broken file unchanged");
+      const files = await fs.readdir(path.dirname(cfg));
+      assert(files.filter((f) => f.includes(".bak-")).length === 0, "does not create backup on invalid YAML");
+    });
+  });
+
+  it("runInitWizard continues configuring other clients and exits non-zero without leaking content", async () => {
+    await withTempHome(async (home) => {
+      const hermesDir = path.join(home, ".hermes");
+      const cursorDir = path.join(home, ".cursor");
+      await fs.mkdir(hermesDir, { recursive: true });
+      await fs.mkdir(cursorDir, { recursive: true });
+      await fs.writeFile(path.join(hermesDir, "config.yaml"), 'api_key: "sk-fake-secret-do-not-leak\n', "utf8");
+
+      let exitCode = 0;
+      let stdout = "";
+      let stderr = "";
+      try {
+        const res = await execFileAsync("node", [INIT_BIN], {
+          env: { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1" },
+        });
+        stdout = res.stdout;
+        stderr = res.stderr;
+      } catch (e) {
+        exitCode = e.code;
+        stdout = e.stdout || "";
+        stderr = e.stderr || "";
+      }
+      assert(exitCode !== 0, "exits non-zero when a client fails");
+      assert(!stdout.includes("successfully configured"), "does not claim all clients succeeded");
+      assert(stderr.includes("ERROR") && stderr.includes("Hermes Agent"), "reports failed client on stderr");
+      assert(!stderr.includes("sk-fake-secret-do-not-leak") && !stdout.includes("sk-fake-secret-do-not-leak"), "does not leak config content");
+      const cursorCfg = JSON.parse(await fs.readFile(path.join(cursorDir, "mcp.json"), "utf8"));
+      assert(cursorCfg.mcpServers?.["project-memory"]?.command === "npx", "still configures Cursor client");
+    });
+  });
+
+  it("configureYamlClient preserves unrelated lines byte-for-byte", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const longVal = "a".repeat(120);
+      const initial = [
+        "ver: 010",
+        `note: ${longVal}`,
+        "mcp_servers:",
+        "  time:",
+        "    command: uvx",
+        "model: keep-me",
+        "",
+      ].join("\n");
+      await fs.writeFile(cfg, initial, "utf8");
+
+      await configureYamlClient(cfg);
+      const updated = await fs.readFile(cfg, "utf8");
+      assert(updated.includes("ver: 010"), "keeps leading-zero scalar byte-for-byte");
+      assert(updated.includes(`note: ${longVal}`), "does not fold long line");
+      assertSuiteServers(parse(updated));
+    });
+  });
+
+  it("configureYamlClient preserves symlink target instead of replacing symlink", async () => {
+    await withTempHome(async (home) => {
+      const hermesDir = path.join(home, ".hermes");
+      await fs.mkdir(hermesDir, { recursive: true });
+      const target = path.join(home, "real-config.yaml");
+      const link = path.join(hermesDir, "config.yaml");
+      await fs.writeFile(target, "model: linked\n", "utf8");
+      await fs.symlink(target, link);
+
+      await configureYamlClient(link);
+      const st = await fs.lstat(link);
+      assert(st.isSymbolicLink(), "config.yaml remains a symlink");
+      const parsed = parse(await fs.readFile(target, "utf8"));
+      assert(parsed.model === "linked", "target keeps existing setting");
+      assertSuiteServers(parsed);
+    });
+  });
+
+  it("init CLI --dry-run writes nothing and leaves legacy config.json untouched", async () => {
+    await withTempHome(async (home) => {
+      const hermesDir = path.join(home, ".hermes");
+      await fs.mkdir(hermesDir, { recursive: true });
+      const legacyJson = path.join(hermesDir, "config.json");
+      await fs.writeFile(legacyJson, '{"mcpServers":{}}\n', "utf8");
+
+      const { stdout } = await execFileAsync("node", [INIT_BIN, "--dry-run"], {
+        env: { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1" },
+      });
+      assert(stdout.includes("config.yaml"), "dry-run mentions config.yaml");
+
+      let yamlExists = true;
+      try {
+        await fs.access(path.join(hermesDir, "config.yaml"));
+      } catch {
+        yamlExists = false;
+      }
+      assert(!yamlExists, "dry-run does not create config.yaml");
+      const files = await fs.readdir(hermesDir);
+      assert(files.length === 1 && files[0] === "config.json", "only untouched config.json exists");
+    });
   });
 });
 
