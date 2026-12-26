@@ -42,6 +42,18 @@ describe("init-wizard helper", () => {
     assert(Array.isArray(clients), "returns array of clients");
   });
 
+  it("empty home does not invent a Claude Code config", async () => {
+    await withTempHome(async (home) => {
+      const res = await execFileAsync("node", [INIT_BIN], {
+        env: { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1" },
+      });
+      assert(res.stdout.includes("No supported AI client"), "tells the user nothing was detected");
+      const entries = await fs.readdir(home);
+      assert(!entries.includes(".claude.json"), "does not create ~/.claude.json");
+      assert(entries.filter((n) => !n.startsWith(".")).length === 0 && !entries.includes(".claude"), "does not create a client directory");
+    });
+  });
+
   it("CLIENT_CONFIGS targets ~/.hermes/config.yaml for Hermes Agent", () => {
     const hermes = CLIENT_CONFIGS.find((c) => c.name === "Hermes Agent");
     assert(hermes, "Hermes Agent entry exists");

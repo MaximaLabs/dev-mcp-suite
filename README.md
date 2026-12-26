@@ -106,25 +106,35 @@ args = ["-y", "-p", "@maximalabs/dev-mcp-suite", "context-pack-mcp"]
 ```yaml
 mcp_servers:
   project-memory:
-    command: project-memory-mcp
+    command: npx
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite", "project-memory-mcp"]
     env:
       MCP_LOCAL_EMBED: "true"
   devjournal:
-    command: devjournal-mcp
+    command: npx
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite", "devjournal-mcp"]
   checkpoint:
-    command: checkpoint-mcp
+    command: npx
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite", "checkpoint-mcp"]
   context-pack:
-    command: context-pack-mcp
+    command: npx
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite", "context-pack-mcp"]
 ```
 
 #### 3. Google Antigravity CLI / Cursor / Claude Code (`mcp.json`)
+Bare names such as `project-memory-mcp` only work after `npm i -g`. Without a global install the client reports `spawn ENOENT`. Use `npx`, same as Codex:
+
 ```json
 {
   "mcpServers": {
-    "project-memory": { "command": "project-memory-mcp", "env": { "MCP_LOCAL_EMBED": "true" } },
-    "devjournal": { "command": "devjournal-mcp" },
-    "checkpoint": { "command": "checkpoint-mcp" },
-    "context-pack": { "command": "context-pack-mcp" }
+    "project-memory": {
+      "command": "npx",
+      "args": ["-y", "-p", "@maximalabs/dev-mcp-suite", "project-memory-mcp"],
+      "env": { "MCP_LOCAL_EMBED": "true" }
+    },
+    "devjournal": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite", "devjournal-mcp"] },
+    "checkpoint": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite", "checkpoint-mcp"] },
+    "context-pack": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite", "context-pack-mcp"] }
   }
 }
 ```
