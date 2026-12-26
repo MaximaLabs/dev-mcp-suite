@@ -43,9 +43,9 @@ describe("init-wizard helper", () => {
   });
 
   it("empty home does not invent a Claude Code config", async () => {
-    await withTempHome(async (home) => {
+    for (const suffix of ["", "/"]) await withTempHome(async (home) => {
       const res = await execFileAsync("node", [INIT_BIN], {
-        env: { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1" },
+        env: { ...process.env, HOME: home + suffix, DEV_MCP_NO_UPDATE_CHECK: "1" },
       });
       assert(res.stdout.includes("No supported AI client"), "tells the user nothing was detected");
       const entries = await fs.readdir(home);
