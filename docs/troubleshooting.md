@@ -13,15 +13,18 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --doctor
 ## Reading doctor output
 
 ```
-project-memory doctor
-version: 3.x.y                        <- package version actually running
+Project Memory MCP doctor
+version: 4.0.1                        <- package version actually running
 node: v22.14.0                        <- runtime version (needs >= 18)
-storage dir: /home/you/.ai-shared-memory   <- where data lands (or env var override)
+vault: (default)                      <- MEMORY_VAULT_DIR, or (default) under ~/.ai-shared-memory
 deterministic no-network: off         <- MCP_DETERMINISTIC_FALLBACK state
 model/provider config (keys redacted):
-  MCP_LLM_BASE_URL: https://...       <- (unset) means the env var is missing
+  MCP_LLM_BASE_URL: (unset)           <- (unset) means the env var is missing
   MCP_LLM_API_KEY: set (51 chars)     <- set ≠ valid; only proves the var exists
-  MCP_PROVIDER_PRIMARY: deepseek      <- (unset) means default/disabled
+  MCP_PROVIDER_PRIMARY: (unset)       <- (unset) means default/disabled
+  MCP_PROVIDER_PRIMARY_API_KEY: not set
+  MCP_EMBED_API_KEY: not set
+  MCP_RERANK_API_KEY: not set
 ```
 
 Checks, in order:
