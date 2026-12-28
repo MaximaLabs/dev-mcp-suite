@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.0.2 - 2026-12-29 — First-Run Client Detection
+
+### Fixed
+- `init` no longer writes a Claude Code config on a first run where only the home folder exists: it now requires `~/.claude.json` or `~/.claude` before configuring Claude Code, and accepts a home path with a trailing slash (#36).
+
+### Changed
+- README manual client snippets use the same `npx` invocation as the installer (#36).
+- Removed the unpublished `centurion/` MCP wrapper scaffold from the repository; it now lives in its own repository. The npm package contents are unchanged (#37).
+
 ## 4.0.1 - 2026-12-25 — Safe Hermes Setup
 
 ### Fixed
