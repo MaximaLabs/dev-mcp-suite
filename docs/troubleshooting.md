@@ -14,7 +14,7 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --doctor
 
 ```
 Project Memory MCP doctor
-version: 4.0.1                        <- package version actually running
+version: 4.0.2                        <- package version actually running
 node: v22.14.0                        <- runtime version (needs >= 18)
 vault: (default)                      <- MEMORY_VAULT_DIR, or (default) under ~/.ai-shared-memory
 deterministic no-network: off         <- MCP_DETERMINISTIC_FALLBACK state
