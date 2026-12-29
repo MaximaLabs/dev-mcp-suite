@@ -6,7 +6,7 @@ import { promisify } from "util";
 import { fileURLToPath } from "url";
 import { parse } from "yaml";
 import { describe, it, assert, run } from "../_testkit/harness.mjs";
-import { CLIENT_CONFIGS, configureTomlClient, configureYamlClient, detectClients, preparePackage, runInitWizard, PINNED_PACKAGE } from "../lib/init-wizard.js";
+import { CLIENT_CONFIGS, configureTomlClient, configureYamlClient, detectClients, pinToml, pinYaml, preparePackage, runInitWizard, PINNED_PACKAGE } from "../lib/init-wizard.js";
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -272,6 +272,32 @@ describe("init-wizard helper", () => {
       await configureTomlClient(cfg);
       assert((await fs.readFile(cfg, "utf8")) === after, "a second run changes nothing");
     });
+  });
+
+  it("a Codex config changes only inside the args of a suite server", () => {
+    const old = "@maximalabs/dev-mcp-suite@4.0.2";
+    const keep = [
+      "[mcp_servers.checkpoint]",
+      `env = { LABEL = "testing \\"${old}\\"", OTHER = "${old}" }`,
+      `note = \'\'\'`,
+      "[mcp_servers.devjournal]",
+      `args = ["${old}"]`,
+      `\'\'\'`,
+      `args = ["-y"] # "${old}"`,
+      "[other]",
+      `args = ["${old}"]`,
+      "",
+    ].join("\n").replaceAll("\\'", "'");
+    assert(pinToml(keep) === keep, "nothing to change");
+    const many = `[mcp_servers."checkpoint"]\nargs = [\n  '-y', # "${old}" ]\n  '--package=${old}',\n  "checkpoint-mcp",\n]\nenv = { A = "${old}" }\n`;
+    assert(pinToml(many) === many.replace(`'--package=${old}'`, `'--package=${PINNED_PACKAGE}'`), "a multi-line array with the equals form");
+  });
+
+  it("a Hermes entry with the equals form or an alias moves too, and its anchor stays", () => {
+    const old = "@maximalabs/dev-mcp-suite@4.0.2";
+    const before = `x: &pkg "${old}"\nmcp_servers:\n  checkpoint:\n    args: ["-y", "-p", *pkg, "checkpoint-mcp"]\n  devjournal:\n    args:\n      - -y\n      - --package=${old}\n      - devjournal-mcp\n`;
+    const after = before.replace("*pkg", JSON.stringify(PINNED_PACKAGE)).replace(`--package=${old}`, JSON.stringify(`--package=${PINNED_PACKAGE}`));
+    assert(pinYaml(before) === after, pinYaml(before));
   });
 
   it("a new Codex config gets all four servers with this version", async () => {

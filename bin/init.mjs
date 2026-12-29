@@ -87,6 +87,7 @@ Usage:
   dev-mcp-suite --skill-dir DIR  Custom target directory for --install-skill
   dev-mcp-suite --force          Overwrite existing SKILL.md when used with --install-skill
   dev-mcp-suite --dry-run        Show what would change without writing
+                                 (set DEV_MCP_NO_PREPARE=1 to skip the one-time download)
   dev-mcp-suite --version        Print version
   dev-mcp-suite --help           This help
 
