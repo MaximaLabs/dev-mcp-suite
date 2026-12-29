@@ -293,6 +293,11 @@ describe("init-wizard helper", () => {
     assert(pinToml(many) === many.replace(`'--package=${old}'`, `'--package=${PINNED_PACKAGE}'`), "a multi-line array with the equals form");
   });
 
+  it("a quoted args key and an npm range move too", () => {
+    const text = `[mcp_servers.checkpoint]\n"args" = ["-p", "@maximalabs/dev-mcp-suite@>=4.0.1 <5"]\n`;
+    assert(pinToml(text) === `[mcp_servers.checkpoint]\n"args" = ["-p", "${PINNED_PACKAGE}"]\n`, pinToml(text));
+  });
+
   it("a Hermes entry with the equals form or an alias moves too, and its anchor stays", () => {
     const old = "@maximalabs/dev-mcp-suite@4.0.2";
     const before = `x: &pkg "${old}"\nmcp_servers:\n  checkpoint:\n    args: ["-y", "-p", *pkg, "checkpoint-mcp"]\n  devjournal:\n    args:\n      - -y\n      - --package=${old}\n      - devjournal-mcp\n`;
