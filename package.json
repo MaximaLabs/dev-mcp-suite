@@ -1,6 +1,6 @@
 {
   "name": "@maximalabs/dev-mcp-suite",
-  "version": "4.0.3",
+  "version": "4.1.0",
   "description": "Local-first MCP servers for solo devs/vibecoders: persistent project memory, session handoff/resume, git-independent checkpoints, and token-efficient briefings. Works with any MCP client.",
   "type": "module",
   "license": "MIT",
@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "jsonc-parser": "^3.3.1",
     "yaml": "^2.9.1"
   },
   "files": [

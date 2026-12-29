@@ -154,6 +154,7 @@ async function main() {
       } else {
         okCount++;
         console.log(`✅ [${r.status}] Configured ${r.name} -> ${r.path}`);
+        if (r.note) console.log(`   ℹ️ ${r.note}`);
       }
     }
     if (!dryRun && okCount > 0) {

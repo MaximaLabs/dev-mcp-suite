@@ -6,9 +6,12 @@ import { promisify } from "util";
 import { fileURLToPath } from "url";
 import { parse } from "yaml";
 import { describe, it, assert, run } from "../_testkit/harness.mjs";
-import { CLIENT_CONFIGS, configureTomlClient, configureYamlClient, detectClients, pinToml, pinYaml, preparePackage, runInitWizard, PINNED_PACKAGE } from "../lib/init-wizard.js";
+import { CLIENT_CONFIGS, configureOpenCodeClient, configureTomlClient, configureYamlClient, detectClients, pinToml, pinYaml, preparePackage, runInitWizard, updateOpenCode, PINNED_PACKAGE } from "../lib/init-wizard.js";
 
 const execFileAsync = promisify(execFile);
+// The init runs below use a temporary HOME; this would send them to the real OpenCode config.
+delete process.env.XDG_CONFIG_HOME;
+delete process.env.OPENCODE_CONFIG_DIR;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INIT_BIN = path.join(__dirname, "..", "bin", "init.mjs");
 const SUITE_SERVERS = ["project-memory", "devjournal", "checkpoint", "context-pack"];
@@ -327,8 +330,141 @@ describe("init-wizard helper", () => {
   it("every client example in the README names this version", async () => {
     const readme = await fs.readFile(path.join(__dirname, "..", "README.md"), "utf8");
     const examples = readme.match(/"@maximalabs\/dev-mcp-suite[^"]*"/g) || [];
-    assert(examples.length === 12, `12 examples, found ${examples.length}`);
+    assert(examples.length === 16, `16 examples, found ${examples.length}`);
     assert(examples.every((e) => e === `"${PINNED_PACKAGE}"`), "all pinned to the package version");
+  });
+
+  const openCodeEntry = (name) => ({ type: "local", command: ["npx", "-y", "-p", PINNED_PACKAGE, `${name}-mcp`] });
+  const openCodeFile = async (home, name, text) => {
+    const file = path.join(home, ".config", "opencode", name);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    if (text !== undefined) await fs.writeFile(file, text, "utf8");
+    return file;
+  };
+
+  it("init sets up OpenCode in a form that every OpenCode version reads", async () => {
+    await withTempHome(async (home) => {
+      const cfg = await openCodeFile(home, "opencode.json");
+      const env = { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" };
+      const preview = await execFileAsync("node", [INIT_BIN, "--dry-run"], { env });
+      assert(preview.stdout.includes("OpenCode") && (await fs.readdir(path.dirname(cfg))).length === 0, "a preview writes nothing");
+      await execFileAsync("node", [INIT_BIN], { env });
+      const first = await fs.readFile(cfg, "utf8");
+      const { mcp } = JSON.parse(first);
+      for (const s of SUITE_SERVERS) assert(JSON.stringify(mcp[s]) === JSON.stringify(openCodeEntry(s)), `${s} is set up`);
+      await execFileAsync("node", [INIT_BIN], { env });
+      assert(await fs.readFile(cfg, "utf8") === first, "a second run changes nothing");
+      assert((await fs.readdir(path.dirname(cfg))).length === 1, "and makes no backup");
+    });
+  });
+
+  it("init follows XDG_CONFIG_HOME for OpenCode", async () => {
+    await withTempHome(async (home) => {
+      await fs.mkdir(path.join(home, "xdg", "opencode"), { recursive: true });
+      const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, "xdg"), DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" };
+      await execFileAsync("node", [INIT_BIN], { env });
+      assert(JSON.parse(await fs.readFile(path.join(home, "xdg", "opencode", "opencode.json"), "utf8")).mcp.checkpoint, "written there");
+    });
+  });
+
+  it("init follows OPENCODE_CONFIG_DIR, also when the usual folder exists", async () => {
+    await withTempHome(async (home) => {
+      const usual = await openCodeFile(home, "opencode.json", "{}\n");
+      await fs.mkdir(path.join(home, "custom"));
+      const env = { ...process.env, HOME: home, OPENCODE_CONFIG_DIR: path.join(home, "custom"), DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" };
+      await execFileAsync("node", [INIT_BIN], { env });
+      assert(JSON.parse(await fs.readFile(path.join(home, "custom", "opencode.json"), "utf8")).mcp.checkpoint, "written there");
+      assert(await fs.readFile(usual, "utf8") === "{}\n", "the unused folder is left alone");
+    });
+  });
+
+  it("a server with its own settings in OpenCode 1's config.json stays there", async () => {
+    for (const override of [false, true]) await withTempHome(async (home) => {
+      const plain = (name) => ({ type: "local", command: ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite", `${name}-mcp`] });
+      const text = JSON.stringify({ mcp: {
+        checkpoint: { type: "local", command: ["npx", "--offline", "-p", "@maximalabs/dev-mcp-suite", "checkpoint-mcp"] },
+        "project-memory": { ...plain("project-memory"), environment: { MEMORY_VAULT_DIR: "/fake-private-vault" } },
+        devjournal: { ...plain("devjournal"), enabled: false },
+        "context-pack": { ...plain("context-pack"), enabled: true },
+      } });
+      const legacy = await openCodeFile(home, "config.json", text);
+      const dir = override ? path.join(home, "custom") : path.dirname(legacy);
+      await fs.mkdir(dir, { recursive: true });
+      // OpenCode 1 does not read a config.json in the override folder.
+      if (override) await fs.writeFile(path.join(dir, "config.json"), '{ "mcp": { "context-pack": { "command": ["mine"] } } }');
+      const env = { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" };
+      if (override) env.OPENCODE_CONFIG_DIR = dir;
+      const { stdout } = await execFileAsync("node", [INIT_BIN], { env });
+      const added = await fs.readFile(path.join(dir, "opencode.json"), "utf8");
+      assert(Object.keys(JSON.parse(added).mcp).join() === "context-pack", "only the plain server moves on");
+      assert(stdout.includes("project-memory, devjournal, checkpoint: your own settings"), "the user is told");
+      assert(!(added + stdout).includes("fake-private"), "no setting is copied or shown");
+      assert(await fs.readFile(legacy, "utf8") === text.replaceAll("@maximalabs/dev-mcp-suite", PINNED_PACKAGE), "only the version changes there");
+    });
+  });
+
+  it("an OpenCode 2 config keeps its comments, other servers and switches", async () => {
+    await withTempHome(async (home) => {
+      const before = [
+        "{",
+        "\t// my model",
+        '\t"model": "a/b", // @maximalabs/dev-mcp-suite',
+        '\t"mcp": {',
+        '\t\t"timeout": { "startup": 45000 },',
+        '\t\t"servers": {',
+        '\t\t\t"checkpoint": { "type": "local", "command": ["npx", "-y", "--package=@maximalabs/dev-mcp-suite@4.0.1", "checkpoint-mcp"], "disabled": true },',
+        '\t\t\t"mine": { "type": "local", "command": ["npx", "-p", "@maximalabs/dev-mcp-suite", "x"] }, // keep',
+        "\t\t},",
+        "\t},",
+        "}",
+        "",
+      ].join("\r\n");
+      const cfg = await openCodeFile(home, "opencode.jsonc", before);
+      await fs.chmod(cfg, 0o640);
+      assert((await configureOpenCodeClient(cfg.slice(0, -1))).path === cfg, "reports the file it wrote");
+      const after = await fs.readFile(cfg, "utf8");
+      const kept = after.split("\r\n");
+      const moved = before.replace("suite@4.0.1", PINNED_PACKAGE.slice("@maximalabs/dev-mcp-".length)).split("\r\n");
+      assert(kept.slice(0, 8).join() === moved.slice(0, 8).join(), "the lines before stay byte for byte");
+      assert(kept.slice(-4).join() === moved.slice(-4).join(), "and the lines after");
+      assert(!/[^\r]\n/.test(after), "line endings stay");
+      assert(after.split(PINNED_PACKAGE).length === 5, "four entries on this version, the other server left alone");
+      assert(updateOpenCode(after) === after, "nothing left to change");
+      assert(!(await fs.readdir(path.dirname(cfg))).includes("opencode.json"), "no second config file");
+      assert(process.platform === "win32" || ((await fs.stat(cfg)).mode & 0o777) === 0o640, "the file mode stays");
+      const backup = (await fs.readdir(path.dirname(cfg))).find((f) => f.includes(".bak-"));
+      assert(await fs.readFile(path.join(path.dirname(cfg), backup), "utf8") === before, "the backup is the old file");
+    });
+  });
+
+  it("OpenCode servers are updated where they are, in both files and both forms", async () => {
+    await withTempHome(async (home) => {
+      const old = (name) => ({ type: "local", command: ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite", `${name}-mcp`], enabled: false });
+      const json = await openCodeFile(home, "opencode.json", JSON.stringify({ mcp: { devjournal: old("devjournal"), servers: { checkpoint: old("checkpoint") } } }));
+      const more = await openCodeFile(home, "opencode.jsonc", '{ "mcp": { "context-pack": { "type": "local", "command": ["context-pack-mcp"] } } }');
+      await configureOpenCodeClient(json);
+      const a = JSON.parse(await fs.readFile(json, "utf8")).mcp;
+      const b = JSON.parse(await fs.readFile(more, "utf8")).mcp;
+      assert(a.devjournal.command[3] === PINNED_PACKAGE && a.servers.checkpoint.command[3] === PINNED_PACKAGE, "both moved");
+      assert(a.devjournal.enabled === false && Object.keys(a).length === 2, "still off, nothing added here");
+      assert(b["context-pack"].command[0] === "context-pack-mcp", "a global install is kept");
+      assert(Object.keys(b).sort().join() === "context-pack,project-memory", "only the missing server is added");
+    });
+  });
+
+  it("an OpenCode config that cannot be edited safely stays as it is", async () => {
+    const bad = ['{ "key": "sk-fake-secret", ', "[]", '{ "mcp": [] }', '{ "mcp": {}, "mcp": { "checkpoint": { "command": ["@maximalabs/dev-mcp-suite"] } } }'];
+    for (const text of bad) {
+      await withTempHome(async (home) => {
+        const json = await openCodeFile(home, "opencode.json", '{ "mcp": { "checkpoint": { "command": ["@maximalabs/dev-mcp-suite"] } } }');
+        const more = await openCodeFile(home, "opencode.jsonc", text);
+        const before = await fs.readFile(json, "utf8");
+        const error = await configureOpenCodeClient(json).then(() => null, (e) => e.message);
+        assert(error && !error.includes("sk-fake"), `refused without quoting the file: ${text}`);
+        assert(await fs.readFile(more, "utf8") === text && await fs.readFile(json, "utf8") === before, "both files unchanged");
+        assert((await fs.readdir(path.dirname(json))).length === 2, "no backup or temporary file");
+      });
+    }
   });
 
   it("configureYamlClient refuses invalid YAML without modifying file or backing up", async () => {
