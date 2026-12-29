@@ -378,22 +378,18 @@ describe("init-wizard helper", () => {
     });
   });
 
-  it("a custom server in OpenCode 1's config.json is not lost", async () => {
+  it("a server with its own command in OpenCode 1's config.json stays there", async () => {
     await withTempHome(async (home) => {
-      const text = '{ "mcp": { "checkpoint": { "type": "local", "command": ["npx", "--offline", "-p", "@maximalabs/dev-mcp-suite@4.0.1", "checkpoint-mcp"], "environment": { "A": "b" }, "enabled": false } } }';
+      const entry = (name, command) => `"${name}": { "type": "local", "command": ${JSON.stringify(command)}, "environment": { "KEY": "sk-fake-secret" } }`;
+      const text = `{ "mcp": { ${entry("checkpoint", ["npx", "--offline", "-p", "@maximalabs/dev-mcp-suite@4.0.1", "checkpoint-mcp"])}, ${entry("devjournal", ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite", "devjournal-mcp"])} } }`;
       const legacy = await openCodeFile(home, "config.json", text);
-      const cfg = path.join(path.dirname(legacy), "opencode.json");
-      await configureOpenCodeClient(cfg);
-      const { mcp } = JSON.parse(await fs.readFile(cfg, "utf8"));
-      assert(mcp.checkpoint.command.join(" ") === `npx --offline -p ${PINNED_PACKAGE} checkpoint-mcp`, "same command, this version");
-      assert(mcp.checkpoint.environment.A === "b" && mcp.checkpoint.enabled === false, "with its settings");
-      assert(mcp.devjournal.command.includes("-y"), "the others get the default");
-      assert(await fs.readFile(legacy, "utf8") === text, "config.json stays as it is");
-
-      await fs.writeFile(cfg, '{ "mcp": { "servers": {} } }', "utf8");
-      await configureOpenCodeClient(cfg);
-      const mixed = JSON.parse(await fs.readFile(cfg, "utf8")).mcp;
-      assert(mixed.checkpoint.enabled === false && Object.keys(mixed.servers).length === 3, "the copy keeps the older form next to mcp.servers");
+      const env = { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" };
+      const { stdout } = await execFileAsync("node", [INIT_BIN], { env });
+      const added = await fs.readFile(path.join(path.dirname(legacy), "opencode.json"), "utf8");
+      assert(Object.keys(JSON.parse(added).mcp).sort().join() === "context-pack,devjournal,project-memory", "checkpoint is not replaced");
+      assert(stdout.includes("checkpoint: your own command") && !(added + stdout).includes("sk-fake"), "the user is told, and no key is copied or shown");
+      const pinned = text.replace(/@maximalabs\/dev-mcp-suite(@4\.0\.1)?/g, PINNED_PACKAGE);
+      assert(await fs.readFile(legacy, "utf8") === pinned, "only the version changes there");
     });
   });
 
@@ -415,7 +411,7 @@ describe("init-wizard helper", () => {
       ].join("\r\n");
       const cfg = await openCodeFile(home, "opencode.jsonc", before);
       await fs.chmod(cfg, 0o640);
-      assert(await configureOpenCodeClient(cfg.slice(0, -1)) === cfg, "reports the file it wrote");
+      assert((await configureOpenCodeClient(cfg.slice(0, -1))).path === cfg, "reports the file it wrote");
       const after = await fs.readFile(cfg, "utf8");
       const kept = after.split("\r\n");
       const moved = before.replace("suite@4.0.1", PINNED_PACKAGE.slice("@maximalabs/dev-mcp-".length)).split("\r\n");

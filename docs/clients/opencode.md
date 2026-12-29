@@ -11,7 +11,7 @@ npx -y @maximalabs/dev-mcp-suite@latest init
 - It updates the suite servers where they already are, in `opencode.json` and `opencode.jsonc`.
 - It adds missing servers to `opencode.jsonc` when that file exists, else to `opencode.json`.
 - It keeps comments, other servers and servers you turned off, and makes a backup before it changes a file.
-- It does not change `config.json`, which only OpenCode 1 reads. A suite server in it is copied with its settings, environment included, to the new entry.
+- In `config.json`, which only OpenCode 1 reads, it changes nothing but the version. A suite server with a command of its own stays there, and `init` tells you, because OpenCode 2 does not see it.
 
 Check the result with `opencode mcp list`. All four servers should be connected. The first check can show `pending` for a few seconds.
 
