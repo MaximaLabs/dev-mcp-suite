@@ -378,16 +378,22 @@ describe("init-wizard helper", () => {
     });
   });
 
-  it("a custom command in OpenCode 1's config.json is not lost", async () => {
+  it("a custom server in OpenCode 1's config.json is not lost", async () => {
     await withTempHome(async (home) => {
-      const text = '{ "mcp": { "checkpoint": { "type": "local", "command": ["npx", "--offline", "-p", "@maximalabs/dev-mcp-suite@4.0.1", "checkpoint-mcp"] } } }';
+      const text = '{ "mcp": { "checkpoint": { "type": "local", "command": ["npx", "--offline", "-p", "@maximalabs/dev-mcp-suite@4.0.1", "checkpoint-mcp"], "environment": { "A": "b" }, "enabled": false } } }';
       const legacy = await openCodeFile(home, "config.json", text);
       const cfg = path.join(path.dirname(legacy), "opencode.json");
       await configureOpenCodeClient(cfg);
       const { mcp } = JSON.parse(await fs.readFile(cfg, "utf8"));
       assert(mcp.checkpoint.command.join(" ") === `npx --offline -p ${PINNED_PACKAGE} checkpoint-mcp`, "same command, this version");
+      assert(mcp.checkpoint.environment.A === "b" && mcp.checkpoint.enabled === false, "with its settings");
       assert(mcp.devjournal.command.includes("-y"), "the others get the default");
       assert(await fs.readFile(legacy, "utf8") === text, "config.json stays as it is");
+
+      await fs.writeFile(cfg, '{ "mcp": { "servers": {} } }', "utf8");
+      await configureOpenCodeClient(cfg);
+      const mixed = JSON.parse(await fs.readFile(cfg, "utf8")).mcp;
+      assert(mixed.checkpoint.enabled === false && Object.keys(mixed.servers).length === 3, "the copy keeps the older form next to mcp.servers");
     });
   });
 
