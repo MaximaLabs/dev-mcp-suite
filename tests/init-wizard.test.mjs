@@ -378,18 +378,28 @@ describe("init-wizard helper", () => {
     });
   });
 
-  it("a server with its own command in OpenCode 1's config.json stays there", async () => {
-    await withTempHome(async (home) => {
-      const entry = (name, command) => `"${name}": { "type": "local", "command": ${JSON.stringify(command)}, "environment": { "KEY": "sk-fake-secret" } }`;
-      const text = `{ "mcp": { ${entry("checkpoint", ["npx", "--offline", "-p", "@maximalabs/dev-mcp-suite@4.0.1", "checkpoint-mcp"])}, ${entry("devjournal", ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite", "devjournal-mcp"])} } }`;
+  it("a server with its own settings in OpenCode 1's config.json stays there", async () => {
+    for (const override of [false, true]) await withTempHome(async (home) => {
+      const plain = (name) => ({ type: "local", command: ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite", `${name}-mcp`] });
+      const text = JSON.stringify({ mcp: {
+        checkpoint: { type: "local", command: ["npx", "--offline", "-p", "@maximalabs/dev-mcp-suite", "checkpoint-mcp"] },
+        "project-memory": { ...plain("project-memory"), environment: { MEMORY_VAULT_DIR: "/fake-private-vault" } },
+        devjournal: { ...plain("devjournal"), enabled: false },
+        "context-pack": { ...plain("context-pack"), enabled: true },
+      } });
       const legacy = await openCodeFile(home, "config.json", text);
+      const dir = override ? path.join(home, "custom") : path.dirname(legacy);
+      await fs.mkdir(dir, { recursive: true });
+      // OpenCode 1 does not read a config.json in the override folder.
+      if (override) await fs.writeFile(path.join(dir, "config.json"), '{ "mcp": { "context-pack": { "command": ["mine"] } } }');
       const env = { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" };
+      if (override) env.OPENCODE_CONFIG_DIR = dir;
       const { stdout } = await execFileAsync("node", [INIT_BIN], { env });
-      const added = await fs.readFile(path.join(path.dirname(legacy), "opencode.json"), "utf8");
-      assert(Object.keys(JSON.parse(added).mcp).sort().join() === "context-pack,devjournal,project-memory", "checkpoint is not replaced");
-      assert(stdout.includes("checkpoint: your own command") && !(added + stdout).includes("sk-fake"), "the user is told, and no key is copied or shown");
-      const pinned = text.replace(/@maximalabs\/dev-mcp-suite(@4\.0\.1)?/g, PINNED_PACKAGE);
-      assert(await fs.readFile(legacy, "utf8") === pinned, "only the version changes there");
+      const added = await fs.readFile(path.join(dir, "opencode.json"), "utf8");
+      assert(Object.keys(JSON.parse(added).mcp).join() === "context-pack", "only the plain server moves on");
+      assert(stdout.includes("project-memory, devjournal, checkpoint: your own settings"), "the user is told");
+      assert(!(added + stdout).includes("fake-private"), "no setting is copied or shown");
+      assert(await fs.readFile(legacy, "utf8") === text.replaceAll("@maximalabs/dev-mcp-suite", PINNED_PACKAGE), "only the version changes there");
     });
   });
 
