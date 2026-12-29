@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.0.3 - 2026-12-29 — Safe Updates
+
+### Fixed
+- Running `init` again now moves the Codex CLI and Hermes entries to the new version. Before, it reported them as configured but left the old package entry in place. Comments, other servers and other settings stay as they are.
+- README examples now name an exact version. Without one, the four servers updated the same npx folder at the same time when a release came out, which could leave the package half installed (`<server>-mcp: not found`).
+
+### Changed
+- `init` downloads the package once after writing the configuration, so the four servers start in seconds instead of all downloading it on their first start. Set `DEV_MCP_NO_PREPARE=1` to skip this.
+
+### Upgrade
+- Close your AI tools and run `npx -y @maximalabs/dev-mcp-suite@latest init` once. Clients set up by hand need the version added to each `-p @maximalabs/dev-mcp-suite` entry. Saved notes, journals and checkpoints are not affected.
+
 ## 4.0.2 - 2026-12-29 — First-Run Client Detection
 
 ### Fixed

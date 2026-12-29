@@ -44,8 +44,10 @@ Published on npm as `@maximalabs/dev-mcp-suite`.
 Automatically configure all installed AI tools (Codex CLI, Claude Code, Cursor, Windsurf, Hermes, Antigravity) with 1 command:
 
 ```bash
-npx -y @maximalabs/dev-mcp-suite init
+npx -y @maximalabs/dev-mcp-suite@latest init
 ```
+
+It writes the exact version into each client. **To update, close your AI tools and run the same command again.**
 
 Or test a single server right now without installing:
 
@@ -87,19 +89,19 @@ See [`docs/task-workflow.md`](docs/task-workflow.md) for automatic note links, t
 ```toml
 [mcp_servers.project-memory]
 command = "npx"
-args = ["-y", "-p", "@maximalabs/dev-mcp-suite", "project-memory-mcp"]
+args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "project-memory-mcp"]
 
 [mcp_servers.devjournal]
 command = "npx"
-args = ["-y", "-p", "@maximalabs/dev-mcp-suite", "devjournal-mcp"]
+args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "devjournal-mcp"]
 
 [mcp_servers.checkpoint]
 command = "npx"
-args = ["-y", "-p", "@maximalabs/dev-mcp-suite", "checkpoint-mcp"]
+args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "checkpoint-mcp"]
 
 [mcp_servers.context-pack]
 command = "npx"
-args = ["-y", "-p", "@maximalabs/dev-mcp-suite", "context-pack-mcp"]
+args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "context-pack-mcp"]
 ```
 
 #### 2. Hermes Agent (`~/.hermes/config.yaml`)
@@ -107,34 +109,34 @@ args = ["-y", "-p", "@maximalabs/dev-mcp-suite", "context-pack-mcp"]
 mcp_servers:
   project-memory:
     command: npx
-    args: ["-y", "-p", "@maximalabs/dev-mcp-suite", "project-memory-mcp"]
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "project-memory-mcp"]
     env:
       MCP_LOCAL_EMBED: "true"
   devjournal:
     command: npx
-    args: ["-y", "-p", "@maximalabs/dev-mcp-suite", "devjournal-mcp"]
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "devjournal-mcp"]
   checkpoint:
     command: npx
-    args: ["-y", "-p", "@maximalabs/dev-mcp-suite", "checkpoint-mcp"]
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "checkpoint-mcp"]
   context-pack:
     command: npx
-    args: ["-y", "-p", "@maximalabs/dev-mcp-suite", "context-pack-mcp"]
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "context-pack-mcp"]
 ```
 
 #### 3. Google Antigravity CLI / Cursor / Claude Code (`mcp.json`)
-Bare names such as `project-memory-mcp` only work after `npm i -g`. Without a global install the client reports `spawn ENOENT`. Use `npx`, same as Codex:
+Bare names such as `project-memory-mcp` only work after `npm i -g`. Without a global install the client reports `spawn ENOENT`. Use `npx` with a version, same as Codex. Without a version, all four servers update one shared folder at the same moment when a release comes out, and can leave it broken:
 
 ```json
 {
   "mcpServers": {
     "project-memory": {
       "command": "npx",
-      "args": ["-y", "-p", "@maximalabs/dev-mcp-suite", "project-memory-mcp"],
+      "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "project-memory-mcp"],
       "env": { "MCP_LOCAL_EMBED": "true" }
     },
-    "devjournal": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite", "devjournal-mcp"] },
-    "checkpoint": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite", "checkpoint-mcp"] },
-    "context-pack": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite", "context-pack-mcp"] }
+    "devjournal": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "devjournal-mcp"] },
+    "checkpoint": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "checkpoint-mcp"] },
+    "context-pack": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "context-pack-mcp"] }
   }
 }
 ```

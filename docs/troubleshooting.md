@@ -14,7 +14,7 @@ npx -y -p @maximalabs/dev-mcp-suite project-memory-mcp --doctor
 
 ```
 Project Memory MCP doctor
-version: 4.0.2                        <- package version actually running
+version: 4.0.3                        <- package version actually running
 node: v22.14.0                        <- runtime version (needs >= 18)
 vault: (default)                      <- MEMORY_VAULT_DIR, or (default) under ~/.ai-shared-memory
 deterministic no-network: off         <- MCP_DETERMINISTIC_FALLBACK state
@@ -26,6 +26,18 @@ model/provider config (keys redacted):
   MCP_EMBED_API_KEY: not set
   MCP_RERANK_API_KEY: not set
 ```
+
+**All servers fail with `<server>-mcp: not found` right after a release** → the
+client config has no version, so the four servers updated one shared npx folder
+at the same time and left it half installed. Close your AI tools, then run:
+
+```bash
+npx -y @maximalabs/dev-mcp-suite@latest init
+```
+
+It writes the exact version into each client it finds. For a client you set up
+by hand, add the version yourself: `-p @maximalabs/dev-mcp-suite@<version>`.
+Your notes, journals and checkpoints are stored elsewhere and are not touched.
 
 Checks, in order:
 

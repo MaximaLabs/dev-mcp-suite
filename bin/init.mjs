@@ -4,7 +4,7 @@ import https from "https";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
-import { runInitWizard } from "../lib/init-wizard.js";
+import { preparePackage, runInitWizard } from "../lib/init-wizard.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -87,6 +87,7 @@ Usage:
   dev-mcp-suite --skill-dir DIR  Custom target directory for --install-skill
   dev-mcp-suite --force          Overwrite existing SKILL.md when used with --install-skill
   dev-mcp-suite --dry-run        Show what would change without writing
+                                 (set DEV_MCP_NO_PREPARE=1 to skip the one-time download)
   dev-mcp-suite --version        Print version
   dev-mcp-suite --help           This help
 
@@ -130,7 +131,7 @@ async function main() {
     console.log(`[${res.status}] Skill dev-mcp-suite -> ${res.path}`);
     const latest = await checkNpmUpdate(version);
     if (latest) {
-      console.log(`Update available: @maximalabs/dev-mcp-suite ${latest} (current: ${version})`);
+      console.log(`Update available: @maximalabs/dev-mcp-suite ${latest} (current: ${version}). Run: npx -y @maximalabs/dev-mcp-suite@${latest} init`);
     }
     return;
   }
@@ -155,6 +156,12 @@ async function main() {
         console.log(`✅ [${r.status}] Configured ${r.name} -> ${r.path}`);
       }
     }
+    if (!dryRun && okCount > 0) {
+      console.log("Downloading the servers once, so your AI tools start them quickly...");
+      if (await preparePackage() === "failed") {
+        console.error("⚠️ The download did not finish. The configuration is saved; the first start of the servers will be slower.");
+      }
+    }
     if (failCount > 0) {
       console.error(`\n⚠️ Configured ${okCount} client(s), ${failCount} failed.`);
       process.exitCode = 1;
@@ -166,7 +173,7 @@ async function main() {
 
   const latest = await checkNpmUpdate(version);
   if (latest) {
-    console.log(`\nUpdate available: @maximalabs/dev-mcp-suite ${latest} (current: ${version})`);
+    console.log(`\nUpdate available: @maximalabs/dev-mcp-suite ${latest} (current: ${version}). Run: npx -y @maximalabs/dev-mcp-suite@${latest} init`);
   }
 }
 
