@@ -1,6 +1,6 @@
 # Configuration
 
-Dev MCP Suite is MCP-client agnostic. The servers run locally over stdio and work in any client that can launch MCP servers: Codex CLI, Claude Code, Cursor, Cline, Gemini-compatible launchers, Hermes, and generic MCP hosts.
+Dev MCP Suite is MCP-client agnostic. The servers run locally over stdio and work in any client that can launch MCP servers: Codex CLI, Claude Code, Cursor, Cline, OpenCode, Gemini-compatible launchers, Hermes, and generic MCP hosts.
 
 ## Storage
 

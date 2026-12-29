@@ -41,7 +41,7 @@ Published on npm as `@maximalabs/dev-mcp-suite`.
 
 ### Quickstart
 
-Automatically configure all installed AI tools (Codex CLI, Claude Code, Cursor, Windsurf, Hermes, Antigravity) with 1 command:
+Automatically configure all installed AI tools (Codex CLI, Claude Code, Cursor, Windsurf, Hermes, Antigravity, OpenCode) with 1 command:
 
 ```bash
 npx -y @maximalabs/dev-mcp-suite@latest init
@@ -89,19 +89,19 @@ See [`docs/task-workflow.md`](docs/task-workflow.md) for automatic note links, t
 ```toml
 [mcp_servers.project-memory]
 command = "npx"
-args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "project-memory-mcp"]
+args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "project-memory-mcp"]
 
 [mcp_servers.devjournal]
 command = "npx"
-args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "devjournal-mcp"]
+args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "devjournal-mcp"]
 
 [mcp_servers.checkpoint]
 command = "npx"
-args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "checkpoint-mcp"]
+args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "checkpoint-mcp"]
 
 [mcp_servers.context-pack]
 command = "npx"
-args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "context-pack-mcp"]
+args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "context-pack-mcp"]
 ```
 
 #### 2. Hermes Agent (`~/.hermes/config.yaml`)
@@ -109,18 +109,18 @@ args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "context-pack-mcp"]
 mcp_servers:
   project-memory:
     command: npx
-    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "project-memory-mcp"]
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "project-memory-mcp"]
     env:
       MCP_LOCAL_EMBED: "true"
   devjournal:
     command: npx
-    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "devjournal-mcp"]
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "devjournal-mcp"]
   checkpoint:
     command: npx
-    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "checkpoint-mcp"]
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "checkpoint-mcp"]
   context-pack:
     command: npx
-    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "context-pack-mcp"]
+    args: ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "context-pack-mcp"]
 ```
 
 #### 3. Google Antigravity CLI / Cursor / Claude Code (`mcp.json`)
@@ -131,15 +131,29 @@ Bare names such as `project-memory-mcp` only work after `npm i -g`. Without a gl
   "mcpServers": {
     "project-memory": {
       "command": "npx",
-      "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "project-memory-mcp"],
+      "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "project-memory-mcp"],
       "env": { "MCP_LOCAL_EMBED": "true" }
     },
-    "devjournal": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "devjournal-mcp"] },
-    "checkpoint": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "checkpoint-mcp"] },
-    "context-pack": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.3", "context-pack-mcp"] }
+    "devjournal": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "devjournal-mcp"] },
+    "checkpoint": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "checkpoint-mcp"] },
+    "context-pack": { "command": "npx", "args": ["-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "context-pack-mcp"] }
   }
 }
 ```
+
+#### 4. OpenCode (`~/.config/opencode/opencode.json`)
+```json
+{
+  "mcp": {
+    "project-memory": { "type": "local", "command": ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "project-memory-mcp"] },
+    "devjournal": { "type": "local", "command": ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "devjournal-mcp"] },
+    "checkpoint": { "type": "local", "command": ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "checkpoint-mcp"] },
+    "context-pack": { "type": "local", "command": ["npx", "-y", "-p", "@maximalabs/dev-mcp-suite@4.1.0", "context-pack-mcp"] }
+  }
+}
+```
+
+OpenCode 1 and 2 both read this form. If your file already has `mcp.servers`, put the entries there. More in [`docs/clients/opencode.md`](docs/clients/opencode.md).
 
 See detailed client setup guides in [`docs/clients/`](docs/clients/).
 
