@@ -6,11 +6,12 @@ Run this once with OpenCode closed:
 npx -y @maximalabs/dev-mcp-suite@latest init
 ```
 
-`init` writes to the global config in `~/.config/opencode`, or in `$XDG_CONFIG_HOME/opencode` when that is set:
+`init` writes to the global config in `~/.config/opencode`, or in `$XDG_CONFIG_HOME/opencode` or `$OPENCODE_CONFIG_DIR` when one of those is set:
 
 - It updates the suite servers where they already are, in `opencode.json` and `opencode.jsonc`.
 - It adds missing servers to `opencode.jsonc` when that file exists, else to `opencode.json`.
 - It keeps comments, other servers and servers you turned off, and makes a backup before it changes a file.
+- It does not change `config.json`, which only OpenCode 1 reads. A custom suite command in it is copied to the new entry.
 
 Check the result with `opencode mcp list`. All four servers should be connected. The first check can show `pending` for a few seconds.
 

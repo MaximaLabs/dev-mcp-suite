@@ -3,7 +3,7 @@
 ## 4.1.0 - 2026-12-29 — OpenCode Support
 
 ### Added
-- `init` now sets up OpenCode, versions 1 and 2. It reads `opencode.json` and `opencode.jsonc` in `~/.config/opencode` (or `$XDG_CONFIG_HOME/opencode`), adds the servers that are missing and moves existing ones to the new version. Comments, other servers and servers you turned off stay as they are.
+- `init` now sets up OpenCode, versions 1 and 2. It reads `opencode.json` and `opencode.jsonc` in `~/.config/opencode` (or `$XDG_CONFIG_HOME/opencode`, or `$OPENCODE_CONFIG_DIR`), adds the servers that are missing and moves existing ones to the new version. Comments, other servers and servers you turned off stay as they are.
 - `docs/clients/opencode.md` with the manual setup.
 
 ### Changed

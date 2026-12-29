@@ -11,6 +11,7 @@ import { CLIENT_CONFIGS, configureOpenCodeClient, configureTomlClient, configure
 const execFileAsync = promisify(execFile);
 // The init runs below use a temporary HOME; this would send them to the real OpenCode config.
 delete process.env.XDG_CONFIG_HOME;
+delete process.env.OPENCODE_CONFIG_DIR;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INIT_BIN = path.join(__dirname, "..", "bin", "init.mjs");
 const SUITE_SERVERS = ["project-memory", "devjournal", "checkpoint", "context-pack"];
@@ -363,6 +364,30 @@ describe("init-wizard helper", () => {
       const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, "xdg"), DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" };
       await execFileAsync("node", [INIT_BIN], { env });
       assert(JSON.parse(await fs.readFile(path.join(home, "xdg", "opencode", "opencode.json"), "utf8")).mcp.checkpoint, "written there");
+    });
+  });
+
+  it("init follows OPENCODE_CONFIG_DIR, also when the usual folder exists", async () => {
+    await withTempHome(async (home) => {
+      const usual = await openCodeFile(home, "opencode.json", "{}\n");
+      await fs.mkdir(path.join(home, "custom"));
+      const env = { ...process.env, HOME: home, OPENCODE_CONFIG_DIR: path.join(home, "custom"), DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" };
+      await execFileAsync("node", [INIT_BIN], { env });
+      assert(JSON.parse(await fs.readFile(path.join(home, "custom", "opencode.json"), "utf8")).mcp.checkpoint, "written there");
+      assert(await fs.readFile(usual, "utf8") === "{}\n", "the unused folder is left alone");
+    });
+  });
+
+  it("a custom command in OpenCode 1's config.json is not lost", async () => {
+    await withTempHome(async (home) => {
+      const text = '{ "mcp": { "checkpoint": { "type": "local", "command": ["npx", "--offline", "-p", "@maximalabs/dev-mcp-suite@4.0.1", "checkpoint-mcp"] } } }';
+      const legacy = await openCodeFile(home, "config.json", text);
+      const cfg = path.join(path.dirname(legacy), "opencode.json");
+      await configureOpenCodeClient(cfg);
+      const { mcp } = JSON.parse(await fs.readFile(cfg, "utf8"));
+      assert(mcp.checkpoint.command.join(" ") === `npx --offline -p ${PINNED_PACKAGE} checkpoint-mcp`, "same command, this version");
+      assert(mcp.devjournal.command.includes("-y"), "the others get the default");
+      assert(await fs.readFile(legacy, "utf8") === text, "config.json stays as it is");
     });
   });
 
