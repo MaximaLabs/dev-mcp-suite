@@ -6,7 +6,7 @@ import { promisify } from "util";
 import { fileURLToPath } from "url";
 import { parse } from "yaml";
 import { describe, it, assert, run } from "../_testkit/harness.mjs";
-import { CLIENT_CONFIGS, configureYamlClient, detectClients, runInitWizard, PINNED_PACKAGE } from "../lib/init-wizard.js";
+import { CLIENT_CONFIGS, configureTomlClient, configureYamlClient, detectClients, preparePackage, runInitWizard, PINNED_PACKAGE } from "../lib/init-wizard.js";
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -213,6 +213,93 @@ describe("init-wizard helper", () => {
     });
   });
 
+  it("init moves an unpinned or older Hermes entry to this version and keeps the rest", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".hermes", "config.yaml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const entry = (s, pkg) => [`  ${s}:`, "    command: npx", `    args: ["-y", "-p", ${pkg}, "${s}-mcp"]  # keep`, "    env:", '      MCP_LOCAL_EMBED: "true"'];
+      const before = [
+        "model: x  # mine",
+        "mcp_servers:",
+        ...entry("project-memory", '"@maximalabs/dev-mcp-suite"'),
+        ...entry("devjournal", "'@maximalabs/dev-mcp-suite@3.9.0'"),
+        "  checkpoint:",
+        "    command: checkpoint-mcp",
+        "    args: []",
+        "  other:",
+        '    args: ["@maximalabs/dev-mcp-suite"]',
+        "",
+      ].join("\n");
+      await fs.writeFile(cfg, before, "utf8");
+      await configureYamlClient(cfg);
+      const after = await fs.readFile(cfg, "utf8");
+      const pin = JSON.stringify(PINNED_PACKAGE);
+      const expected = before.replace('"@maximalabs/dev-mcp-suite"', pin).replace("'@maximalabs/dev-mcp-suite@3.9.0'", pin);
+      assert(after.startsWith(expected.trimEnd()), "only the two package entries changed");
+      assert(parse(after).mcp_servers["context-pack"].args.includes(PINNED_PACKAGE), "the missing server is added");
+      assert(parse(after).mcp_servers.checkpoint.command === "checkpoint-mcp", "a global install is left alone");
+      await configureYamlClient(cfg);
+      assert((await fs.readFile(cfg, "utf8")) === after, "a second run changes nothing");
+      assert((await fs.readdir(path.dirname(cfg))).filter((f) => f.includes(".bak-")).length === 1, "one backup");
+    });
+  });
+
+  it("init moves an unpinned or older Codex entry to this version and keeps the rest", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".codex", "config.toml");
+      await fs.mkdir(path.dirname(cfg), { recursive: true });
+      const before = [
+        'model = "x" # mine',
+        "[mcp_servers.project-memory]",
+        'command = "npx"',
+        'args = ["-y", "-p", "@maximalabs/dev-mcp-suite", "project-memory-mcp"]',
+        '# args = ["@maximalabs/dev-mcp-suite"]',
+        "[mcp_servers.devjournal]",
+        'args = ["-y", "-p", "@maximalabs/dev-mcp-suite@4.0.1", "devjournal-mcp"]',
+        "[mcp_servers.other]",
+        'args = ["@maximalabs/dev-mcp-suite"]',
+        "",
+      ].join("\r\n");
+      await fs.writeFile(cfg, before, { mode: 0o640 });
+      await fs.chmod(cfg, 0o640);
+      await configureTomlClient(cfg);
+      const after = await fs.readFile(cfg, "utf8");
+      const lines = after.split("\r\n");
+      assert(lines[3].includes(`"${PINNED_PACKAGE}"`) && lines[6].includes(`"${PINNED_PACKAGE}"`), "both entries moved");
+      assert(after.split(PINNED_PACKAGE).length === 3, "comments and other servers are left alone");
+      assert(lines[0] === 'model = "x" # mine' && lines.length === 10, "the rest stays");
+      assert(((await fs.stat(cfg)).mode & 0o777) === 0o640, "keeps the file mode");
+      await configureTomlClient(cfg);
+      assert((await fs.readFile(cfg, "utf8")) === after, "a second run changes nothing");
+    });
+  });
+
+  it("a new Codex config gets all four servers with this version", async () => {
+    await withTempHome(async (home) => {
+      const cfg = path.join(home, ".codex", "config.toml");
+      await configureTomlClient(cfg);
+      const text = await fs.readFile(cfg, "utf8");
+      for (const s of SUITE_SERVERS) assert(text.includes(`[mcp_servers.${s}]`), s);
+      assert(text.split(PINNED_PACKAGE).length === 5, "four pinned entries");
+    });
+  });
+
+  it("init downloads exactly the version it wrote, once, and only with a network", async () => {
+    const calls = [];
+    const run = async (args) => { calls.push(args); return calls.length === 1; };
+    assert(await preparePackage({ run, env: {} }) === "ready", "ready");
+    assert(calls.length === 1 && calls[0].includes(PINNED_PACKAGE) && calls[0].includes("--version"), "one download, no server started");
+    assert(await preparePackage({ run, env: {} }) === "failed", "a failed download is reported");
+    assert(await preparePackage({ run, env: { NO_NETWORK: "1" } }) === "skipped" && calls.length === 2, "offline stays offline");
+  });
+
+  it("every client example in the README names this version", async () => {
+    const readme = await fs.readFile(path.join(__dirname, "..", "README.md"), "utf8");
+    const examples = readme.match(/"@maximalabs\/dev-mcp-suite[^"]*"/g) || [];
+    assert(examples.length === 12, `12 examples, found ${examples.length}`);
+    assert(examples.every((e) => e === `"${PINNED_PACKAGE}"`), "all pinned to the package version");
+  });
+
   it("configureYamlClient refuses invalid YAML without modifying file or backing up", async () => {
     await withTempHome(async (home) => {
       const cfg = path.join(home, ".hermes", "config.yaml");
@@ -247,7 +334,7 @@ describe("init-wizard helper", () => {
       let stderr = "";
       try {
         const res = await execFileAsync("node", [INIT_BIN], {
-          env: { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1" },
+          env: { ...process.env, HOME: home, DEV_MCP_NO_UPDATE_CHECK: "1", DEV_MCP_NO_PREPARE: "1" },
         });
         stdout = res.stdout;
         stderr = res.stderr;
